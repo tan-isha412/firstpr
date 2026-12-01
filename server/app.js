@@ -1,0 +1,38 @@
+require('dotenv').config();
+const express = require('express');
+
+const databaseConnect = require('./configs/db');
+const contributionRoutes = require('./routes/contributions');
+const issueRoutes=require('./routes/issues');
+const notFound = require('./middleware/notFound');
+const errorHandler = require('./middleware/error');
+
+const app = express();
+
+// 1. Parse JSON bodies
+app.use(express.json());
+
+// 2. Log every request
+app.use((req, res, next) => {
+  console.log(`${req.method} ${req.originalUrl}`);
+  next();
+});
+
+// 3. Routes
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
+app.use('/api/contributions', contributionRoutes);
+app.use('/api/issues',issueRoutes);
+
+// 4. Nothing matched -> 404
+app.use(notFound);
+
+// 5. Something threw -> error handler (always last)
+app.use(errorHandler);
+
+async function startServer() {
+  await databaseConnect();
+  const PORT = process.env.PORT || 5000;
+  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}
+
+startServer();

@@ -31,6 +31,21 @@ const issueSchema = new mongoose.Schema(
       enum: ['easy', 'medium', 'hard'],
       default: 'easy', // GitHub doesn't provide difficulty; it gets estimated later
     },
+    number:
+    {
+      type:Number,
+      required:true
+    },
+    state:
+    {
+      type:String,
+      enum:['open', 'closed'],
+      default:'open'
+    },
+    explanation:
+    {
+      type:Object,
+    }
   },
   {timestamps:true}
 );
