@@ -1,9 +1,11 @@
 require('dotenv').config();
 const express = require('express');
+const cookieParser = require('cookie-parser'); 
 
 const databaseConnect = require('./configs/db');
 const contributionRoutes = require('./routes/contributions');
 const issueRoutes=require('./routes/issues');
+const authRoutes=require('./routes/auth');
 const notFound = require('./middleware/notFound');
 const errorHandler = require('./middleware/error');
 
@@ -11,6 +13,7 @@ const app = express();
 
 // 1. Parse JSON bodies
 app.use(express.json());
+app.use(cookieParser()); // FIX 20: like express.json() fills req.body, this fills req.cookies
 
 // 2. Log every request
 app.use((req, res, next) => {
@@ -22,7 +25,7 @@ app.use((req, res, next) => {
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 app.use('/api/contributions', contributionRoutes);
 app.use('/api/issues',issueRoutes);
-
+app.use('/api/auth',authRoutes);
 // 4. Nothing matched -> 404
 app.use(notFound);
 

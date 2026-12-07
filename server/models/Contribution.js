@@ -17,6 +17,9 @@ const contributionSchema = new mongoose.Schema(
       enum: ['saved', 'working', 'pr_opened', 'merged'],
       default: 'saved',
     },
+    hintLevel: { type: Number, default: 0, min: 0, max: 3 },    //based on user experience
+    hints: [{ level: Number, text: String, createdAt: Date }]    //level and text
+
   },
   { timestamps: true }
 );
