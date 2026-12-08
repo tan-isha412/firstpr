@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+BASE_URL="${BASE_URL:-http://localhost:5000}"
+FAILED=0
+echo "Waiting for $BASE_URL ..."
+for i in $(seq 1 30); do
+  if curl -sf -o /dev/null "$BASE_URL/health"; then
+    echo "API is up"
+    break
+  fi
+  if [ "$i" -eq 30 ]; then
+    echo "API did not start after 60 seconds"
+    exit 1
+  fi
+  sleep 2
+done
+
+check() {
+  local method="$1" path="$2" expected="$3" body="${4:-}"
+  local actual
+
+  if [ -n "$body" ]; then
+    actual=$(curl -s -o /dev/null -w "%{http_code}" -X "$method" "$BASE_URL$path" \
+      -H "Content-Type: application/json" -d "$body") || true
+  else
+    actual=$(curl -s -o /dev/null -w "%{http_code}" -X "$method" "$BASE_URL$path") || true
+  fi
+
+  if [ "$actual" = "$expected" ]; then
+    echo "✅ $method $path → $actual"
+  else
+    echo "❌ $method $path → got $actual, expected $expected"
+    FAILED=$((FAILED + 1))
+  fi
+}
+
+check GET  /health              200
+check GET  /random              404
+check GET  /api/contributions   401
+check GET  /api/auth/me         401
+check POST /api/issues/explain  400 '{}'
+check GET  /api/auth/github     302
+
+echo ""
+if [ "$FAILED" -gt 0 ]; then
+  echo "$FAILED check(s) failed"
+  exit 1
+fi
+echo "All checks passed"
+

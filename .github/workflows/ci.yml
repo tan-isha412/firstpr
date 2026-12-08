@@ -1,0 +1,66 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Syntax check
+        run: find . -name '*.js' -not -path './node_modules/*' -print0 | xargs -0 -n1 node --check
+
+  smoke:
+    runs-on: ubuntu-latest
+    needs: check
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy env
+        run: cp server/.env.example server/.env
+      - name: Docker start
+        run: docker compose up -d --build --wait
+      - name: Script run
+        run: bash scripts/smoke-test.sh
+      - name: Show API logs
+        if: failure()
+        run: docker compose logs api
+      - name: Docker stop
+        if: always()
+        run: docker compose down -v
+
+  publish:
+    needs: smoke
+    if: github.event_name=='push'     
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      
+      - uses: actions/checkout@v4
+      - uses: docker/build-push-action@v6
+        with:
+          context: ./server
+          push: true
+          tags: |
+            ghcr.io/tan-isha412/firstpr-api:latest
+            ghcr.io/tan-isha412/firstpr-api:${{ github.sha }}
+
+      
