@@ -1,5 +1,5 @@
 const { explainIssue: generateExplanation }=require('../services/llmService');
-const { fetchIssue }=require('../services/githubService');
+const { fetchIssue,searchGoodFirstIssue,FEED_LANGUAGES }=require('../services/githubService');
 const Issue=require('../models/Issue');
 
 // POST /api/issues/explain   body: { "url": "https://github.com/owner/repo/issues/123" }
@@ -54,4 +54,23 @@ async function getIssue(req,res,next)
         next(error);
     }
 }
-module.exports={explainIssue,getIssue};
+
+async function getFeed(req,res,next)
+{
+    try
+    {
+        const { language = 'javascript', page = '1' } = req.query;        const pageNum=Number(page);
+        if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > 10)
+            return res.status(400).json({message:"Invalid Page Number"});
+        if(!FEED_LANGUAGES.includes(language))
+            return res.status(400).json({message:"Language doesnt exist in this system"});
+        const { issues, totalCount } = await searchGoodFirstIssue({ language, page: pageNum });
+        const hasMore = pageNum * 20 < totalCount && pageNum < 10;
+        return res.status(200).json({ issues, page: pageNum, hasMore });
+    }
+    catch(error)
+    {
+        next(error);
+    }
+}
+module.exports={explainIssue,getIssue,getFeed};

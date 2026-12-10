@@ -40,6 +40,10 @@ check GET  /api/contributions   401
 check GET  /api/auth/me         401
 check POST /api/issues/explain  400 '{}'
 check GET  /api/auth/github     302
+check GET  "/api/issues/feed?language=cobol"  400
+check GET  "/api/issues/feed?page=11"         400
+check PATCH /api/auth/me        401 '{}'
+check POST /api/contributions   401 '{}'
 
 echo ""
 if [ "$FAILED" -gt 0 ]; then
@@ -47,4 +51,5 @@ if [ "$FAILED" -gt 0 ]; then
   exit 1
 fi
 echo "All checks passed"
+
 

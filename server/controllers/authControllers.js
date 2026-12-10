@@ -1,7 +1,15 @@
 const { getGithubLoginUrl, exchangeCodeForToken, getGithubUser,signToken } = require('../services/authService');
 const httpError = require('../utils/httpError');
 const crypto=require('crypto');
+const { z } = require('zod');
 const User=require('../models/User');
+const { FEED_LANGUAGES } = require('../services/githubService');
+
+// What a user may change about themselves. .strict() rejects any other field (e.g. githubID).
+const PreferencesSchema = z.object({
+    languages: z.array(z.enum(FEED_LANGUAGES)).max(5).optional(),
+    skillLevel: z.enum(['Beginner', 'Intermediate', 'Advanced']).optional(),
+}).strict();
 function githubLogin(req,res)
 {
     const state=crypto.randomBytes(16).toString('hex');
@@ -33,6 +41,28 @@ function getMe(req,res)
 {
     res.status(200).json({user:req.user});
 }
+// PATCH /api/auth/me   body: { "languages": ["python"], "skillLevel": "Intermediate" }
+async function updateMe(req,res,next)
+{
+    try
+    {
+        const parsed = PreferencesSchema.safeParse(req.body ?? {});
+        if (!parsed.success)
+            return res.status(400).json({ message: parsed.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join(', ') });
+
+        const { languages, skillLevel } = parsed.data;
+        const changes = {};
+        if (languages) changes.languages = [...new Set(languages)];   // drop duplicates
+        if (skillLevel) changes.skillLevel = skillLevel;
+
+        const user = await User.findByIdAndUpdate(req.user._id, { $set: changes }, { returnDocument: 'after', runValidators: true });
+        res.status(200).json({ user });
+    }
+    catch(error)
+    {
+        next(error);
+    }
+}
 function logout(req,res)
 {
     res.clearCookie('token', {
@@ -44,4 +74,4 @@ function logout(req,res)
   res.status(200).json({ message: 'Logged out successfully' });
 }
 
-module.exports={githubLogin,githubCallback,getMe,logout};
+module.exports={githubLogin,githubCallback,getMe,updateMe,logout};

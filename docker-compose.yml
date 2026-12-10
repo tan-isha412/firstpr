@@ -8,8 +8,14 @@ services:
     environment:
       MONGO_URI: mongodb://mongo:27017/firstpr
     depends_on:
-      mongo:
-        condition: service_healthy
+        mongo:
+          condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:5000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s 
 
   mongo:
     image: mongo:8

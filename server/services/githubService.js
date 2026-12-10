@@ -1,6 +1,9 @@
+const httpError = require('../utils/httpError');   // already there
+const feedCache = new Map();
+const FEED_TTL_MS = 10 * 60 * 1000;
+const FEED_LANGUAGES = ['javascript', 'typescript', 'python', 'java', 'go'];
 const ISSUE_URL_REGEX =
   /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)\/?(?:[?#].*)?$/;
-const httpError=require('../utils/httpError')
 function parseIssueUrl(url) {
   const match = ISSUE_URL_REGEX.exec(url?.trim() ?? '');
   if (!match) return null;
@@ -8,6 +11,35 @@ function parseIssueUrl(url) {
   const [, owner, repo, number] = match;   // skip match[0], the full string
   return { owner, repo, number: Number(number) };
 }
+
+// Headers for every GitHub API call. The server's own token (optional) raises the rate limit.
+function githubHeaders()
+{
+  const headers = {
+    Accept: 'application/vnd.github+json',   // GitHub's recommended format
+    'X-GitHub-Api-Version': '2022-11-28',     // lock the API version
+    'User-Agent': 'FirstPR',                  // GitHub requires a User-Agent
+  };
+  if (process.env.GITHUB_API_TOKEN)
+    headers.Authorization = `Bearer ${process.env.GITHUB_API_TOKEN}`;
+  return headers;
+}
+
+// fetch with an 8 s timeout; no response at all becomes 504 or 502
+async function githubFetch(url)
+{
+  try
+  {
+    return await fetch(url, { headers: githubHeaders(), signal: AbortSignal.timeout(8000) });
+  }
+  catch (err)
+  {
+    if (err.name === 'TimeoutError')
+      throw httpError(504, 'GitHub took too long to respond');
+    throw httpError(502, 'Could not reach GitHub');
+  }
+}
+
 async function fetchIssue(url)                   //creates a request to github API
 {
   const parsed = parseIssueUrl(url);
@@ -18,13 +50,7 @@ async function fetchIssue(url)                   //creates a request to github A
   const { owner, repo, number } = parsed;
   const apiUrl = `https://api.github.com/repos/${owner}/${repo}/issues/${number}`;
 
-  const res = await fetch(apiUrl, {
-    headers: {
-      Accept: 'application/vnd.github+json',   // GitHub's recommended format
-      'X-GitHub-Api-Version': '2022-11-28',     // lock the API version
-      'User-Agent': 'FirstPR',                  // GitHub requires a User-Agent
-    },
-  });
+  const res = await githubFetch(apiUrl);
   // Specific checks first, the general !res.ok last (it would catch everything).
   if(res.status === 404)
         throw httpError(404, 'Issue not found (or the repo is private)');
@@ -52,4 +78,45 @@ async function fetchIssue(url)                   //creates a request to github A
     isAssigned: data.assignees.length > 0, // someone may already be working on it
   };
 }
-module.exports = { parseIssueUrl, fetchIssue };
+
+async function searchGoodFirstIssue({ language, page })
+{
+  const key = `${language}:${page}`;
+  const hit = feedCache.get(key);
+  if (hit && hit.expiresAt > Date.now())
+    return hit.data;
+  // 2. Build the search
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const q = `is:issue is:open label:"good first issue" language:${language} no:assignee -linked:pr archived:false updated:>=${since}`;
+  const params = new URLSearchParams({ q, sort: 'updated', order: 'desc', per_page: '20', page: String(page) });
+  const url = `https://api.github.com/search/issues?${params}`;
+
+  // 3-4. Call GitHub (shared headers + 8 s timeout, see githubFetch)
+  const res = await githubFetch(url);
+
+  // 5. GitHub answered with an error status → fetch doesn't throw, so check it
+  if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0')
+    throw httpError(503, 'GitHub rate limit reached, try again shortly');
+  else if (!res.ok)
+    throw httpError(502, 'GitHub API error');
+
+  // 6. Keep only the fields the app needs
+  const data = await res.json();
+  const issues = data.items.map((item) => ({
+    githubIssueID: String(item.id),
+    repo: item.repository_url.split('/').slice(-2).join('/'),
+    number: item.number,
+    title: item.title,
+    labels: item.labels.map((l) => l.name),
+    url: item.html_url,
+    comments: item.comments,
+    updatedAt: item.updated_at,
+  }));
+
+  // 7. Save in the cache, then return
+  const result = { issues, totalCount: data.total_count };
+  feedCache.set(key, { data: result, expiresAt: Date.now() + FEED_TTL_MS });
+  return result;
+}
+
+module.exports = { parseIssueUrl, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES };
