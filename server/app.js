@@ -10,6 +10,7 @@ const notFound = require('./middleware/notFound');
 const errorHandler = require('./middleware/error');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // 1. Parse JSON bodies
 app.use(express.json());
@@ -20,7 +21,10 @@ app.use((req, res, next) => {
   console.log(`${req.method} ${req.originalUrl}`);
   next();
 });
-
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 // 3. Routes
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 app.use('/api/contributions', contributionRoutes);
