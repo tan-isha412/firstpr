@@ -1,0 +1,165 @@
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { apiCall } from '../api';
+import { useAuth } from '../context/AuthContext';
+export default function CoachPage()
+{
+    const { id } = useParams();
+    const { user, loading } = useAuth();
+    const [data, setData] = useState(null);
+    const [status, setStatus] = useState('loading');
+    const [error, setError] = useState('');
+    const [explaining, setExplaining] = useState(false);
+    const [explainError, setExplainError] = useState('');
+    const [hintLoading, setHintLoading] = useState(false);
+const [hintError, setHintError] = useState('');
+const [encouragement, setEncouragement] = useState('');
+    async function explain()
+{
+    setExplaining(true);
+    setExplainError('');
+    try
+    {
+        const issue = await apiCall('/issues/explain', {
+            method: 'POST',
+            body: JSON.stringify({ url: data.issue.url }),
+        });
+        setData((prev) => ({ ...prev, issue }));
+    }
+    catch (err)
+    {
+        setExplainError(err.message);
+    }
+    finally
+    {
+        setExplaining(false);
+    }
+}
+    useEffect(() => {
+        if (!user) return;
+        const controller = new AbortController();
+        async function load()
+        {
+            setStatus('loading');
+            try
+            {
+                const c = await apiCall(`/contributions/${id}`, { signal: controller.signal });
+                setData(c);
+                setStatus('ready');
+            }
+            catch (err)
+            {
+                if (err.name === 'AbortError') return;
+                setError(err.message);
+                setStatus('error');
+            }
+        }
+        load();
+        return () => controller.abort();
+    }, [id, user]);
+    async function getNextHint()
+    {
+        setHintLoading(true);
+        setHintError('');
+        try
+        {
+            const h = await apiCall(`/contributions/${id}/hint`, { method: 'POST' });
+            setData((prev) => ({
+                ...prev,
+                hintLevel: h.level,
+                hints: [...prev.hints, { level: h.level, text: h.hint }],
+            }));
+            setEncouragement(h.encouragement);
+        }
+        catch (err)
+        {
+            setHintError(err.message);
+        }
+        finally
+        {
+            setHintLoading(false);
+        }
+    }
+    if (loading) return null;
+    if (!user) return <Navigate to="/" replace />;
+    if (status === 'loading') return <p>Loading…</p>;
+    if (status === 'error') return <p className="error">{error}</p>;
+
+    const e = data.issue.explanation;
+    const ele = e ? (
+        <>
+            <p>{e.summary}</p>
+            <p><strong>Difficulty:</strong> {e.difficulty}. {e.difficultyReason}</p>
+
+            <h4>Skills you'll need</h4>
+            <ul>{e.skillsNeeded.map((s) => <li key={s}>{s}</li>)}</ul>
+
+            <h4>First steps</h4>
+            <ol>{e.firstSteps.map((s) => <li key={s}>{s}</li>)}</ol>
+
+            {e.mentionedFiles.length > 0 && (
+                <>
+                    <h4>Files mentioned in the issue</h4>
+                    <ul>{e.mentionedFiles.map((f) => <li key={f}><code>{f}</code></li>)}</ul>
+                </>
+            )}
+
+            <h4>Questions to ask the maintainer</h4>
+            <ul>{e.questionsToAskMaintainer.map((q) => <li key={q}>{q}</li>)}</ul>
+
+            {e.warnings.length > 0 && (
+                <>
+                    <h4>Watch out</h4>
+                    <ul>{e.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+                </>
+            )}
+        </>
+    ) : (
+    <>
+        <p className="muted">No explanation yet.</p>
+        <button onClick={explain} disabled={explaining}>
+            {explaining ? 'Explaining… (this can take 10–20 s)' : 'Explain this issue'}
+        </button>
+        {explainError && <p className="error">{explainError}</p>}
+    </>
+);
+
+    return (
+        <section>
+            <div>
+                <Link to="/my">← Back to my issues</Link>
+                <p className="muted">{data.issue.repo} #{data.issue.number}</p>
+                <div>
+                    <h2>{data.issue.title}</h2>
+                    <a href={data.issue.url} target="_blank" rel="noopener noreferrer">
+                        View on GitHub
+                    </a>
+                </div>
+            </div>
+            <div>
+                <h3>Explanation</h3>
+                {ele}
+            </div>
+            <div>
+                <h3>Hints</h3>
+                {data.hints.length === 0 && (
+                    <p className="muted">Stuck? Hints go from a gentle nudge to more specific, but never give the answer.</p>
+                )}
+                <ol>
+                    {data.hints.map((h) => <li key={h.level}>{h.text}</li>)}
+                </ol>
+                {encouragement && <p className="muted">{encouragement}</p>}
+
+                {data.hintLevel >= 3 ? (
+                    <p className="muted">No more hints. Time to ask the maintainer!</p>
+                ) : (
+                    <button onClick={getNextHint} disabled={!e || hintLoading}>
+                        {hintLoading ? 'Thinking…' : `Get hint ${data.hintLevel + 1} (${3 - data.hintLevel} left)`}
+                    </button>
+                )}
+                {!e && <p className="muted">Explain the issue first to unlock hints.</p>}
+                {hintError && <p className="error">{hintError}</p>}
+            </div>
+        </section>
+    );
+}

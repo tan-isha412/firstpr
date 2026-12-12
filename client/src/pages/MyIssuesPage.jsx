@@ -1,11 +1,10 @@
 import { useState, useEffect } from 'react';
-import { Navigate } from 'react-router-dom';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { STATUSES } from '../constants';
 import { timeAgo } from '../utils/timeAgo';
 import Preferences from '../components/Preferences';
-
+import { Link, Navigate } from 'react-router-dom';
 // /my: the logged-in user's saved issues, grouped by status
 export default function MyIssuesPage()
 {
@@ -90,9 +89,9 @@ export default function MyIssuesPage()
                                 {inColumn.map((c) => (
                                     <div key={c._id} className="card small">
                                         <span className="repo">{c.issue?.repo}</span>
-                                        <a className="title" href={c.issue?.url} target="_blank" rel="noopener noreferrer">
+                                        <Link className="title" to={`/my/${c._id}`}>
                                             {c.issue?.title ?? 'Issue no longer available'}
-                                        </a>
+                                        </Link>
                                         <span className="meta">saved {timeAgo(c.createdAt)}</span>
                                         <div className="card-row">
                                             <select value={c.status} onChange={(e) => changeStatus(c._id, e.target.value)}>

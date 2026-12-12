@@ -4,7 +4,7 @@ const rateLimiter = rateLimit({
   max: 20, 
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: "Rate limit exceeded. Please wait before requesting another hint." },
+  message: { message: "Rate limit exceeded. Please wait before requesting another hint." },
 });
 
 module.exports={rateLimiter};

@@ -3,6 +3,18 @@ const Issue=require('../models/Issue');
 const {generateHint}=require('../services/llmService');
 const {fetchIssue}=require('../services/githubService');
 const httpError=require('../utils/httpError');
+async function fetchContribution(req,res,next)
+{
+    try
+    {
+        const c=await Contribution.findOne({ _id: req.params.id, user: req.user._id }).populate('issue');    
+        if (!c) return res.status(404).json({ message: 'Contribution not found' });    res.status(200).json(c);
+    }
+    catch(error)
+    {
+        next(error);
+    }
+}
 async function getContributions(req,res,next)
 {
     try
@@ -11,7 +23,7 @@ async function getContributions(req,res,next)
         if (req.query.status)
             filter.status = req.query.status;
         const c=await Contribution.find(filter).populate('issue').sort({ updatedAt: -1 });
-    res.status(200).json(c);
+        res.status(200).json(c);
     }
     catch(error)
     {
@@ -33,7 +45,7 @@ async function createContribution(req, res, next) {
     //    $set only these fields, so an existing AI explanation is kept.
     const issue = await Issue.findOneAndUpdate(
       { githubIssueID: gh.githubIssueID },
-      { $set: { repo: gh.repo, number: gh.number, title: gh.title, labels: gh.labels, url: gh.url, state: gh.state } },
+      { $set: { repo: gh.repo, number: gh.number, title: gh.title, labels: gh.labels, url: gh.url, state: gh.state,body: gh.body } },
       { upsert: true, returnDocument: 'after', runValidators: true }
     );
 
@@ -101,4 +113,4 @@ async function getHint(req,res,next)
 
     res.status(200).json({ level, hint: result.hint, encouragement: result.encouragement, hintsLeft: 3 - level });
 }
-module.exports={getContributions,updateContribution,createContribution,deleteContribution,getHint}
+module.exports={getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution}

@@ -36,6 +36,7 @@ const issueSchema = new mongoose.Schema(
       type:Number,
       required:true
     },
+    body: { type: String, default: '' },
     state:
     {
       type:String,

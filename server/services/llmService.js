@@ -3,6 +3,9 @@ const { z } = require('zod');
 const { SYSTEM_PROMPT, buildUserPrompt } = require('../prompts/explainIssue');
 const {HINT_SYSTEM_PROMPT, buildHintPrompt}=require('../prompts/hint');
 const httpError = require('../utils/httpError');
+const LLM_TIMEOUT_MS=20000;
+const RETRYABLE_STATUSES = [429, 500, 503, 504];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 1. The shape we expect back (same 8 fields the system prompt describes).
 const IssueExplanationSchema = z.object({
@@ -39,7 +42,7 @@ function getClient() {
 //    return data or throw errors; the controller sends the response.
 async function explainIssue(issue) 
 {
-  const response = await getClient().models.generateContent({
+  const response = await callGemini({
     model: process.env.GEMINI_MODEL,
     contents: buildUserPrompt(issue), // the data (changes every request)
     config: {
@@ -71,7 +74,7 @@ async function explainIssue(issue)
   return result.data;
 }
 async function askForHint(contents) {
-    const response=await getClient().models.generateContent({
+    const response=await callGemini({
       model:process.env.GEMINI_MODEL,
       contents,
       config:{
@@ -110,5 +113,42 @@ async function generateHint({ issue, level, previousHints, skillLevel })
      }
   if (containsCode(result.hint)) throw httpError(502, 'The AI kept writing code, please try again');
   return result; 
+}
+
+async function callGemini(request)
+{
+  for(let attempts=1;attempts<=3;attempts++)
+  {
+    try
+    {
+      return await getClient().models.generateContent({
+        model:process.env.GEMINI_MODEL,
+        contents: request.contents,
+        config:
+        {...request.config,abortSignal: AbortSignal.timeout(LLM_TIMEOUT_MS)}
+      });
+    }
+    catch(error)
+    {
+      if(RETRYABLE_STATUSES.includes(error.status) && attempts<3)
+      {
+        await sleep(1000 * 2 ** (attempts - 1) + Math.random()*500);
+      }
+      else
+      {
+        if (error.statusCode) throw error;
+        if (error.name === 'TimeoutError' || error.name === 'AbortError')
+          throw httpError(504, 'The AI took too long, try again');
+        if(error.status==429 || error.status==503)
+          throw httpError(503, 'The AI is busy right now, try again in a minute');
+        if ([400, 401, 403, 404].includes(error.status)) 
+        {
+          console.error('Gemini setup problem:', error.message);
+          throw httpError(500, 'AI is not configured correctly');
+        }
+        throw httpError(502,'The AI service failed');
+      }
+    }
+  }
 }
 module.exports = { explainIssue, IssueExplanationSchema ,generateHint ,HintSchema};
