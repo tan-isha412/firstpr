@@ -19,19 +19,21 @@ export default function MyIssuesPage()
         const controller = new AbortController();
         async function load()
         {
-            try
-            {
+            try {
+                await apiCall('/contributions/sync', { method: 'POST', signal: controller.signal });
+            } catch (err) {
+                if (err.name === 'AbortError') return;
+            }
+            try {
                 const list = await apiCall('/contributions', { signal: controller.signal });
                 setItems(list);
                 setStatus('ready');
-            }
-            catch (err)
-            {
+            } catch (err) {
                 if (err.name === 'AbortError') return;
                 setError(err.message);
                 setStatus('error');
             }
-        }
+        }            
         load();
         return () => controller.abort();
     }, [user]);
@@ -62,7 +64,19 @@ export default function MyIssuesPage()
             setError(err.message);
         }
     }
-
+    async function checkGitHub(id)
+    {
+        setError('');   // clear the message from an earlier click
+        try
+        {
+            const updated = await apiCall(`/contributions/${id}/sync`, { method: 'POST' });
+            setItems((prev) => prev.map((c) => (c._id === id ? updated : c)));
+        }
+        catch (err)
+        {
+            setError(err.message);   // e.g. 429 "Checked GitHub less than a minute ago"
+        }
+    }
     if (loading) return <p>Loading…</p>;
     if (!user) return <Navigate to="/" replace />;   // logged out → back to the feed
 
@@ -93,11 +107,17 @@ export default function MyIssuesPage()
                                             {c.issue?.title ?? 'Issue no longer available'}
                                         </Link>
                                         <span className="meta">saved {timeAgo(c.createdAt)}</span>
+                                        {c.pr?.url && (
+                                            <a className="pr-link" href={c.pr.url} target="_blank" rel="noreferrer">
+                                                PR #{c.pr.number} <span className={`badge ${c.pr.state}`}>{c.pr.state}</span>
+                                            </a>
+                                        )}
                                         <div className="card-row">
                                             <select value={c.status} onChange={(e) => changeStatus(c._id, e.target.value)}>
                                                 {STATUSES.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                                             </select>
                                             <button className="link-button" onClick={() => remove(c._id)}>Remove</button>
+                                            {c.status!=='merged' && <button className="link-button check" onClick={() => checkGitHub(c._id)}>Check GitHub</button>}
                                         </div>
                                     </div>
                                 ))}

@@ -8,6 +8,7 @@ export default function IssueCard({ issue, alreadySaved })
 {
     const { user } = useAuth();
     const [saveState, setSaveState] = useState('idle');   // 'idle' | 'saving' | 'saved' | 'error'
+    const [saveError, setSaveError] = useState('');       // the server's reason, e.g. the 50 saved limit
     const saved = alreadySaved || saveState === 'saved';
 
     async function save()
@@ -22,6 +23,7 @@ export default function IssueCard({ issue, alreadySaved })
         {
             // 409 = it's already in this user's list, which is what they wanted anyway
             setSaveState(err.status === 409 ? 'saved' : 'error');
+            setSaveError(err.message);
         }
     }
 
@@ -53,7 +55,7 @@ export default function IssueCard({ issue, alreadySaved })
             </div>
             <div className="card-action">
                 {action}
-                {saveState === 'error' && <span className="error">Couldn't save</span>}
+                {saveState === 'error' && <span className="error">{saveError || "Couldn't save"}</span>}
             </div>
         </li>
     );

@@ -119,4 +119,35 @@ async function searchGoodFirstIssue({ language, page })
   return result;
 }
 
-module.exports = { parseIssueUrl, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES };
+async function findLinkedPR({ repo, number, username })
+{
+
+    // githubFetch = 8 s timeout + the API token (5000 requests/hour instead of 60)
+    const res=await githubFetch(`https://api.github.com/repos/${repo}/issues/${number}/timeline?per_page=100`);
+    if(res.status === 404)
+          throw httpError(404, 'Issue not found (or the repo is private)');
+    else if((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0')
+          throw httpError(503, 'GitHub rate limit reached, try again later');
+    else if(!res.ok)
+          throw httpError(502, 'GitHub API error');
+
+    const events=await res.json();
+
+    // keep only events where ALL three are true: a cross-reference, from a PR, by this user
+    const matches=events.filter((e)=>
+      e.event==='cross-referenced' &&
+      e.source?.issue?.pull_request &&
+      e.source.issue.user.login.toLowerCase() === username.toLowerCase()
+    );
+    if(matches.length===0) return null;
+
+    // events are oldest first, so the last match is the user's latest PR
+    const pr=matches.at(-1).source.issue;
+    return {                                   // "{" on the same line, or JS returns undefined
+      url:pr.html_url,
+      number:pr.number,
+      repo:pr.repository.full_name,
+      state:pr.pull_request.merged_at ? 'merged' : pr.state,   // 'merged' | 'open' | 'closed'
+    };
+}
+module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES };
