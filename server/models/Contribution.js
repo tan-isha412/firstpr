@@ -18,9 +18,17 @@ const contributionSchema = new mongoose.Schema(
       default: 'saved',
     },
     hintLevel: { type: Number, default: 0, min: 0, max: 3 },    //based on user experience
-    hints: [{ level: Number, text: String, createdAt: Date }]    //level and text
-
+    hints: [{ level: Number, text: String, createdAt: Date }]   , //level and text
+    pr:
+    {
+      url:{type:String},
+      number:{type:Number},
+      repo:{type:String},
+      state:{type:String,enum:['open','closed','merged']}
+    },
+    lastSyncedAt:{type:Date},
   },
+  
   { timestamps: true }
 );
 

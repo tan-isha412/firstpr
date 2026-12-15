@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { timeAgo } from '../utils/timeAgo';
 export default function CoachPage()
 {
     const { id } = useParams();
@@ -12,29 +13,31 @@ export default function CoachPage()
     const [explaining, setExplaining] = useState(false);
     const [explainError, setExplainError] = useState('');
     const [hintLoading, setHintLoading] = useState(false);
-const [hintError, setHintError] = useState('');
-const [encouragement, setEncouragement] = useState('');
+    const [hintError, setHintError] = useState('');
+    const [encouragement, setEncouragement] = useState('');
+    const [syncing,setSyncing]=useState(false);
+    const [syncError,setSyncError]=useState('');
     async function explain()
-{
-    setExplaining(true);
-    setExplainError('');
-    try
     {
-        const issue = await apiCall('/issues/explain', {
-            method: 'POST',
-            body: JSON.stringify({ url: data.issue.url }),
-        });
-        setData((prev) => ({ ...prev, issue }));
+        setExplaining(true);
+        setExplainError('');
+        try
+        {
+            const issue = await apiCall('/issues/explain', {
+                method: 'POST',
+                body: JSON.stringify({ url: data.issue.url }),
+            });
+            setData((prev) => ({ ...prev, issue }));
+        }
+        catch (err)
+        {
+            setExplainError(err.message);
+        }
+        finally
+        {
+            setExplaining(false);
+        }
     }
-    catch (err)
-    {
-        setExplainError(err.message);
-    }
-    finally
-    {
-        setExplaining(false);
-    }
-}
     useEffect(() => {
         if (!user) return;
         const controller = new AbortController();
@@ -78,6 +81,25 @@ const [encouragement, setEncouragement] = useState('');
         finally
         {
             setHintLoading(false);
+        }
+    }
+    // Ask the server to look for this user's PR on the issue's GitHub timeline (Part 4 endpoint)
+    async function checkGitHub()
+    {
+        setSyncing(true);
+        setSyncError('');
+        try
+        {
+            const updated = await apiCall(`/contributions/${id}/sync`, { method: 'POST' });
+            setData(updated);   // the response is the whole card (issue populated), so the page re-draws with the new pr + status
+        }
+        catch (err)
+        {
+            setSyncError(err.message);   // e.g. 429 "Checked GitHub less than a minute ago"
+        }
+        finally
+        {
+            setSyncing(false);
         }
     }
     if (loading) return null;
@@ -159,6 +181,34 @@ const [encouragement, setEncouragement] = useState('');
                 )}
                 {!e && <p className="muted">Explain the issue first to unlock hints.</p>}
                 {hintError && <p className="error">{hintError}</p>}
+            </div>
+            <div>
+                <h3>Your pull request</h3>
+                {/* merged is checked first: a merged card also has pr.url */}
+                {data.status === 'merged' ? (
+                    <p>🎉 Merged! You're officially an open-source contributor.</p>
+                ) : !data.pr?.url && (
+                    <p className="muted">
+                        When you open your PR, write <code>Fixes #{data.issue.number}</code> in its description
+                        so GitHub links it to this issue (and closes the issue when the PR is merged).
+                    </p>
+                )}
+
+                {data.pr?.url && (
+                    <p>
+                        <a className="pr-link" href={data.pr.url} target="_blank" rel="noreferrer">
+                            PR #{data.pr.number} <span className={`badge ${data.pr.state}`}>{data.pr.state}</span>
+                        </a>
+                    </p>
+                )}
+
+                {data.status !== 'merged' && (
+                    <button onClick={checkGitHub} disabled={syncing}>
+                        {syncing ? 'Checking…' : 'Check GitHub'}
+                    </button>
+                )}
+                {syncError && <p className="error">{syncError}</p>}
+                {data.lastSyncedAt && <p className="meta">Last checked {timeAgo(data.lastSyncedAt)}</p>}
             </div>
         </section>
     );

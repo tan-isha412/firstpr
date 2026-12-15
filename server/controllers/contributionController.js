@@ -1,8 +1,9 @@
 const Contribution=require('../models/Contribution');
 const Issue=require('../models/Issue');
 const {generateHint}=require('../services/llmService');
-const {fetchIssue}=require('../services/githubService');
+const {findLinkedPR,fetchIssue}=require('../services/githubService');
 const httpError=require('../utils/httpError');
+const MAX_SAVED=50;
 async function fetchContribution(req,res,next)
 {
     try
@@ -34,6 +35,9 @@ async function getContributions(req,res,next)
 async function createContribution(req, res, next) {
   try {
     const { url } = req.body ?? {};
+    const allC=await Contribution.countDocuments({user:req.user._id,status: 'saved' });
+    if(allC>=MAX_SAVED)
+        throw httpError(400, `You have ${MAX_SAVED} saved issues. Start one or remove some first.`);
     if (!url)
       return res.status(400).json({ message: 'url is required' });
 
@@ -48,7 +52,7 @@ async function createContribution(req, res, next) {
       { $set: { repo: gh.repo, number: gh.number, title: gh.title, labels: gh.labels, url: gh.url, state: gh.state,body: gh.body } },
       { upsert: true, returnDocument: 'after', runValidators: true }
     );
-
+    
     // 3. Link it to this user. Saving the same issue twice hits the unique index → 409 in the error handler.
     const contribution = await Contribution.create({ user: req.user._id, issue: issue._id });
     await contribution.populate('issue');
@@ -113,4 +117,54 @@ async function getHint(req,res,next)
 
     res.status(200).json({ level, hint: result.hint, encouragement: result.encouragement, hintsLeft: 3 - level });
 }
-module.exports={getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution}
+const ORDER = ['saved', 'working', 'pr_opened', 'merged'];
+async function syncContribution(req,res,next)
+{
+    const c=await Contribution.findOne({ _id: req.params.id, user: req.user._id }).populate('issue');
+    if(c==null)
+        throw httpError(404, 'Contribution not found');
+    if(c.lastSyncedAt!=null && Date.now()-c.lastSyncedAt<60*1000)
+        throw httpError(429, 'Checked GitHub less than a minute ago');
+    const pr = await findLinkedPR({ repo: c.issue.repo, number: c.issue.number, username: req.user.userName });
+    if (pr != null) {
+        c.pr = pr;
+        const target = pr.state === 'merged' ? 'merged' : 'pr_opened';
+        if (ORDER.indexOf(target) > ORDER.indexOf(c.status))
+            c.status = target;
+    }
+    c.lastSyncedAt = new Date();
+
+    await c.save();
+    res.json(c);
+}
+async function syncContributions(req,res,next)
+{
+    const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
+    const cards = await Contribution.find({ user: req.user._id, status: { $ne: 'merged' },
+    $or: [{ lastSyncedAt: null }, { lastSyncedAt: { $lt: tenMinAgo } }],}).populate('issue').limit(10);
+    let updated=0,failed=0;
+    for(const c of cards)
+    {
+        c.lastSyncedAt = new Date();
+        try
+        {
+            const pr = await findLinkedPR({ repo: c.issue.repo, number: c.issue.number, username: req.user.userName });
+            if (pr != null) {
+                c.pr = pr;
+                const target = pr.state === 'merged' ? 'merged' : 'pr_opened';
+                if (ORDER.indexOf(target) > ORDER.indexOf(c.status))
+                    c.status = target;
+            }
+            await c.save();
+            updated++;
+        }
+        catch(error)
+        {
+            failed++;
+            console.error(`sync failed for ${c._id}:`, error.message);
+            await c.save().catch(() => {});
+        }
+    }
+    res.json({ checked: cards.length, updated, failed });
+}
+module.exports={getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution,syncContributions}
