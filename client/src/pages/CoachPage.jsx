@@ -17,6 +17,10 @@ export default function CoachPage()
     const [encouragement, setEncouragement] = useState('');
     const [syncing,setSyncing]=useState(false);
     const [syncError,setSyncError]=useState('');
+    // Part 7: "Files likely involved"
+    const [repoStatus, setRepoStatus] = useState('checking');   // checking | not_indexed | indexing | ready | failed
+    const [files, setFiles] = useState(null);
+    const [filesError, setFilesError] = useState('');
     async function explain()
     {
         setExplaining(true);
@@ -60,6 +64,60 @@ export default function CoachPage()
         load();
         return () => controller.abort();
     }, [id, user]);
+    const repo = data?.issue?.repo;
+
+    // 1. Once the card is loaded: has this repo been read already?
+    useEffect(() => {
+        if (!repo) return;
+        const controller = new AbortController();
+        apiCall(`/repos/status?repo=${encodeURIComponent(repo)}`, { signal: controller.signal })
+            .then((s) => setRepoStatus(s.status))
+            .catch((err) => { if (err.name !== 'AbortError') setFilesError(err.message); });
+        return () => controller.abort();
+    }, [repo]);
+
+    // 2. While the repo is being read: ask again every 3 seconds until it's ready or failed
+    useEffect(() => {
+        if (repoStatus !== 'indexing') return;
+        const timer = setInterval(async () => {
+            try
+            {
+                const s = await apiCall(`/repos/status?repo=${encodeURIComponent(repo)}`);
+                if (s.status === 'failed') setFilesError(s.error || 'Could not read this repository');
+                setRepoStatus(s.status);
+            }
+            catch (err)
+            {
+                setFilesError(err.message);
+            }
+        }, 3000);
+        return () => clearInterval(timer);   // stop polling when the status changes or the page closes
+    }, [repoStatus, repo]);
+
+    // 3. When the repo is ready: get the files for this issue
+    useEffect(() => {
+        if (repoStatus !== 'ready') return;
+        const controller = new AbortController();
+        apiCall(`/contributions/${id}/files`, { signal: controller.signal })
+            .then((r) => setFiles(r.files))
+            .catch((err) => { if (err.name !== 'AbortError') setFilesError(err.message); });
+        return () => controller.abort();
+    }, [repoStatus, id]);
+
+    async function readRepo()
+    {
+        setFilesError('');
+        try
+        {
+            await apiCall('/repos/index', { method: 'POST', body: JSON.stringify({ repo }) });
+            setRepoStatus('indexing');   // starts effect 2 (polling)
+        }
+        catch (err)
+        {
+            setFilesError(err.message);
+        }
+    }
+
     async function getNextHint()
     {
         setHintLoading(true);
@@ -181,6 +239,38 @@ export default function CoachPage()
                 )}
                 {!e && <p className="muted">Explain the issue first to unlock hints.</p>}
                 {hintError && <p className="error">{hintError}</p>}
+            </div>
+            <div>
+                <h3>Files likely involved</h3>
+                {repoStatus === 'checking' && <p className="muted">Checking…</p>}
+                {(repoStatus === 'not_indexed' || repoStatus === 'failed') && (
+                    <>
+                        <p className="muted">FirstPR can read this repository's code and point you to the files this issue probably touches.</p>
+                        <button onClick={readRepo}>{repoStatus === 'failed' ? 'Try again' : 'Find the files'}</button>
+                    </>
+                )}
+                {repoStatus === 'indexing' && (
+                    <p className="muted">Reading the repository… this takes 1–5 minutes the first time, depending on its size. You can keep reading the explanation meanwhile.</p>
+                )}
+                {repoStatus === 'ready' && !files && !filesError && <p className="muted">Searching…</p>}
+                {files && files.length === 0 && <p className="muted">No matching code found.</p>}
+                {files && files.length > 0 && (
+                    <>
+                        <ol className="file-list">
+                            {files.map((f) => (
+                                <li key={f.path}>
+                                    <a href={`https://github.com/${repo}/blob/HEAD/${f.path}#L${f.startLine}-L${f.endLine}`}
+                                       target="_blank" rel="noreferrer">
+                                        <code>{f.path}</code>
+                                    </a>{' '}
+                                    <span className="meta">lines {f.startLine}–{f.endLine} · {Math.round(f.score * 100)}% match</span>
+                                </li>
+                            ))}
+                        </ol>
+                        <p className="meta">Found by meaning, not keywords. A starting point, not a guarantee.</p>
+                    </>
+                )}
+                {filesError && <p className="error">{filesError}</p>}
             </div>
             <div>
                 <h3>Your pull request</h3>
