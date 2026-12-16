@@ -115,24 +115,33 @@ async function generateHint({ issue, level, previousHints, skillLevel })
   return result; 
 }
 
-async function callGemini(request)
+// How long Gemini asked us to wait in a 429 error ("retryDelay":"55s"), in ms. null if it didn't say.
+function retryDelayMs(error)
+{
+  const m = /retryDelay"?:\s*"(\d+(?:\.\d+)?)s/.exec(String(error.message));
+  return m ? Math.ceil(Number(m[1]) * 1000) : null;
+}
+
+// Runs any Gemini call with a timeout, up to 3 attempts, and friendly errors.
+// makeCall receives an abort signal and must return the SDK's promise.
+// Used for text generation (callGemini) and for embeddings (embeddingService).
+// options.waitForQuota: on a 429, wait as long as Gemini asks (up to ~65 s) instead of 1-2 s.
+//   Only for background work (repo indexing): a user's request can't wait a whole minute.
+async function withRetry(makeCall, options = {})
 {
   for(let attempts=1;attempts<=3;attempts++)
   {
     try
     {
-      return await getClient().models.generateContent({
-        model:process.env.GEMINI_MODEL,
-        contents: request.contents,
-        config:
-        {...request.config,abortSignal: AbortSignal.timeout(LLM_TIMEOUT_MS)}
-      });
+      return await makeCall(AbortSignal.timeout(LLM_TIMEOUT_MS));
     }
     catch(error)
     {
       if(RETRYABLE_STATUSES.includes(error.status) && attempts<3)
       {
-        await sleep(1000 * 2 ** (attempts - 1) + Math.random()*500);
+        const asked = error.status === 429 && options.waitForQuota ? retryDelayMs(error) : null;
+        if (asked) console.warn(`Gemini quota hit, waiting ${Math.round(asked / 1000)} s as asked`);
+        await sleep(asked ? Math.min(asked, 65000) + 1000 : 1000 * 2 ** (attempts - 1) + Math.random()*500);
       }
       else
       {
@@ -151,4 +160,13 @@ async function callGemini(request)
     }
   }
 }
-module.exports = { explainIssue, IssueExplanationSchema ,generateHint ,HintSchema};
+
+async function callGemini(request)
+{
+  return withRetry((signal) => getClient().models.generateContent({
+    model:process.env.GEMINI_MODEL,
+    contents: request.contents,
+    config: {...request.config, abortSignal: signal},
+  }));
+}
+module.exports = { explainIssue, IssueExplanationSchema ,generateHint ,HintSchema, getClient, withRetry};

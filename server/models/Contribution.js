@@ -27,6 +27,9 @@ const contributionSchema = new mongoose.Schema(
       state:{type:String,enum:['open','closed','merged']}
     },
     lastSyncedAt:{type:Date},
+    // Part 6 cache: the files found for this issue, and which version of the repo they came from
+    relevantFiles: [{ path: String, startLine: Number, endLine: Number, score: Number, _id: false }],
+    filesCommitSha: { type: String },
   },
   
   { timestamps: true }

@@ -3,6 +3,8 @@ const Issue=require('../models/Issue');
 const {generateHint}=require('../services/llmService');
 const {findLinkedPR,fetchIssue}=require('../services/githubService');
 const httpError=require('../utils/httpError');
+const {RepoIndex}=require('../models/RepoIndex');
+const {findRelevantFiles}=require('../services/indexService');
 const MAX_SAVED=50;
 async function fetchContribution(req,res,next)
 {
@@ -167,4 +169,24 @@ async function syncContributions(req,res,next)
     }
     res.json({ checked: cards.length, updated, failed });
 }
-module.exports={getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution,syncContributions}
+async function getRelevantFiles(req,res)
+{
+    const c=await Contribution.findOne({ _id: req.params.id, user: req.user._id }).populate('issue');
+    if(!c) throw httpError(404,'Contribution not found');
+
+    const index=await RepoIndex.findOne({ repo: c.issue.repo.toLowerCase() });
+    if(index?.status!=='ready')
+        throw httpError(409,'This repository has not been read yet');   
+
+    // Same repo version as last time? Reuse the saved answer: 0 Gemini calls.
+    if(c.filesCommitSha===index.commitSha && c.relevantFiles.length>0)
+        return res.json({ repo: index.repo, files: c.relevantFiles });
+
+    const query=`${c.issue.title}\n\n${c.issue.body ?? ''}`.slice(0, 4000);   
+    const files=await findRelevantFiles(index.repo, query);
+    c.relevantFiles=files;
+    c.filesCommitSha=index.commitSha;
+    await c.save();
+    res.json({ repo: index.repo, files });
+}
+module.exports={getRelevantFiles,getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution,syncContributions}

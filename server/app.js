@@ -30,6 +30,7 @@ app.get('/health', (req, res) => res.json({ status: 'ok' }));
 app.use('/api/contributions', contributionRoutes);
 app.use('/api/issues',issueRoutes);
 app.use('/api/auth',authRoutes);
+app.use('/api/repos', require('./routes/repos'));
 // 4. Nothing matched -> 404
 app.use(notFound);
 

@@ -4,6 +4,13 @@ const FEED_TTL_MS = 10 * 60 * 1000;
 const FEED_LANGUAGES = ['javascript', 'typescript', 'python', 'java', 'go'];
 const ISSUE_URL_REGEX =
   /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)\/?(?:[?#].*)?$/;
+
+const CODE_EXTENSIONS = ['.js', '.jsx', '.ts', '.tsx', '.py', '.java', '.go', '.rb', '.php',
+  '.cs', '.c', '.cpp', '.h', '.rs', '.kt', '.swift', '.vue', '.svelte', '.md'];
+const SKIP = ['node_modules/', 'dist/', 'build/', 'vendor/', '.min.', 'package-lock', '.lock'];
+const MAX_FILE_BYTES = 40000;
+const MAX_FILES = 150;
+
 function parseIssueUrl(url) {
   const match = ISSUE_URL_REGEX.exec(url?.trim() ?? '');
   if (!match) return null;
@@ -150,4 +157,35 @@ async function findLinkedPR({ repo, number, username })
       state:pr.pull_request.merged_at ? 'merged' : pr.state,   // 'merged' | 'open' | 'closed'
     };
 }
-module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES };
+async function getRepoFiles(repo)
+{
+    const response=await githubFetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`);
+    if(response.status==404) throw httpError(404,'No such repo present');
+    if(!response.ok) throw httpError(502, 'Could not read the repository');
+    const data=await response.json();
+    const paths = data.tree
+    .filter((item) =>
+      item.type === "blob" &&                                         
+      item.size <= MAX_FILE_BYTES &&                                          
+      CODE_EXTENSIONS.some((ext) => item.path.endsWith(ext)) &&   
+      !SKIP.some((s) => item.path.includes(s)))                  
+    .map((item) => item.path)                                       
+    .slice(0, MAX_FILES);
+
+  return { commitSha: data.sha, paths };
+}
+async function fetchFileText(repo,path)
+{
+  try
+  {
+    const response=await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/${path}`,
+      {signal:AbortSignal.timeout(8000)});
+    if(!response.ok) throw httpError(500, 'Could not read the repository');
+    return await response.text();
+  }
+  catch(err)
+  {
+    return '';
+  }
+}
+module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES ,getRepoFiles,fetchFileText};
