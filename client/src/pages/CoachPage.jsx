@@ -6,7 +6,7 @@ import { timeAgo } from '../utils/timeAgo';
 export default function CoachPage()
 {
     const { id } = useParams();
-    const { user, loading } = useAuth();
+    const { user, loading ,refreshMe} = useAuth();
     const [data, setData] = useState(null);
     const [status, setStatus] = useState('loading');
     const [error, setError] = useState('');
@@ -32,6 +32,7 @@ export default function CoachPage()
                 body: JSON.stringify({ url: data.issue.url }),
             });
             setData((prev) => ({ ...prev, issue }));
+            refreshMe();                 // update the ⚡ count in the navbar
         }
         catch (err)
         {
@@ -99,10 +100,10 @@ export default function CoachPage()
         if (repoStatus !== 'ready') return;
         const controller = new AbortController();
         apiCall(`/contributions/${id}/files`, { signal: controller.signal })
-            .then((r) => setFiles(r.files))
+            .then((r) => { setFiles(r.files); refreshMe(); })
             .catch((err) => { if (err.name !== 'AbortError') setFilesError(err.message); });
         return () => controller.abort();
-    }, [repoStatus, id]);
+    }, [repoStatus, id, refreshMe]);
 
     async function readRepo()
     {
@@ -111,6 +112,7 @@ export default function CoachPage()
         {
             await apiCall('/repos/index', { method: 'POST', body: JSON.stringify({ repo }) });
             setRepoStatus('indexing');   // starts effect 2 (polling)
+            refreshMe();
         }
         catch (err)
         {
@@ -130,6 +132,7 @@ export default function CoachPage()
                 hintLevel: h.level,
                 hints: [...prev.hints, { level: h.level, text: h.hint }],
             }));
+            refreshMe();
             setEncouragement(h.encouragement);
         }
         catch (err)
