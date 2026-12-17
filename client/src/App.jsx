@@ -1,22 +1,39 @@
-
 import { Routes, Route } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
+import { useAuth } from './context/AuthContext';
+import WelcomePage from './pages/WelcomePage';
 import Navbar from './components/Navbar';
 import FeedPage from './pages/FeedPage';
 import CoachPage from './pages/CoachPage';
 import MyIssuesPage from './pages/MyIssuesPage';
+import NotFoundPage from './pages/NotFoundPage';
+function OnboardingGate({ children })
+{
+    const { user, loading } = useAuth();      // who is this?
+    const { pathname } = useLocation();       // which page are they on?
+
+    if (!loading && user && !user.onBoarded && pathname !== '/welcome')
+        return <Navigate to="/welcome" replace />;   // ❌ not through: go to welcome
+
+    return children;                                  // ✅ through: show the page they asked for
+}
 function App() {
 
   return (
     <>
      <Navbar/>
       <main>
-        <Routes>
-          <Route path="/" element={<FeedPage/>} />
-          <Route path="/my" element={<MyIssuesPage/>} />
-          <Route path="/my/:id" element={<CoachPage/>} />
-          <Route path="*" element={<p>Page not found.</p>} />
-        </Routes>
+        <OnboardingGate>
+          <Routes>
+              <Route path="/"        element={<FeedPage />} />
+              <Route path="/my"      element={<MyIssuesPage />} />
+              <Route path="/my/:id"  element={<CoachPage />} />
+              <Route path="/welcome" element={<WelcomePage />} />
+              <Route path="*"        element={<NotFoundPage />} />
+          </Routes>
+      </OnboardingGate>
       </main>
+      
     </>
   )
 }

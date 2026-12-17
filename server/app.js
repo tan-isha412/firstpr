@@ -1,6 +1,8 @@
 require('dotenv').config();
 const express = require('express');
-const cookieParser = require('cookie-parser'); 
+const cookieParser = require('cookie-parser');
+const mongoose = require('mongoose');
+const User = require('./models/User');
 
 const databaseConnect = require('./configs/db');
 const contributionRoutes = require('./routes/contributions');
@@ -26,7 +28,21 @@ app.use('/api', (req, res, next) => {
   next();
 });
 // 3. Routes
-app.get('/health', (req, res) => res.json({ status: 'ok' }));
+// GET /health: is the API up AND can it really use the database?
+// deploy.sh, the smoke test and UptimeRobot all call this.
+app.get('/health', async (req, res) => {
+  // 1 = connected. 0 = disconnected, 2 = connecting, 3 = disconnecting.
+  if (mongoose.connection.readyState !== 1)
+    return res.status(503).json({ status: 'degraded', db: 'down' });
+  try {
+    // A tiny real read. Being connected isn't enough: on Day 12 the server was
+    // connected but not ALLOWED to read (firstpr-prod vs firstpr_prod).
+    await User.findOne().select('_id').lean().maxTimeMS(2000);
+    res.json({ status: 'ok', db: 'up' });
+  } catch {
+    res.status(503).json({ status: 'degraded', db: 'error' });
+  }
+});
 app.use('/api/contributions', contributionRoutes);
 app.use('/api/issues',issueRoutes);
 app.use('/api/auth',authRoutes);

@@ -32,7 +32,16 @@ const userSchema = new mongoose.Schema(
     avatarUrl:
     {
       type:String
-    }
+    },
+    aiUsage: {
+      day:   { type: String, default: '' },   // "2026-12-17" (something like this)
+      count: { type: Number, default: 0 },
+    },
+    onBoarded:
+    {
+      type:Boolean,
+      default:false
+    },
   },
   {timestamps:true}
 );

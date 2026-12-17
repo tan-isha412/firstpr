@@ -35,10 +35,19 @@ check() {
 }
 
 check GET  /health              200
+
+# /health must also say the database works (on Day 12 it said "ok" while every login failed)
+health=$(curl -s "$BASE_URL/health") || true
+if echo "$health" | grep -q '"db":"up"'; then
+  echo "✅ database reachable"
+else
+  echo "❌ database: $health"
+  FAILED=$((FAILED + 1))
+fi
 check GET  /random              404
 check GET  /api/contributions   401
 check GET  /api/auth/me         401
-check POST /api/issues/explain  400 '{}'
+check POST /api/issues/explain  401 '{}'
 check GET  /api/auth/github     302
 check GET  "/api/issues/feed?language=cobol"  400
 check GET  "/api/issues/feed?page=11"         400

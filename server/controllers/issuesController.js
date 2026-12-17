@@ -1,7 +1,7 @@
 const { explainIssue: generateExplanation }=require('../services/llmService');
 const { fetchIssue,searchGoodFirstIssue,FEED_LANGUAGES }=require('../services/githubService');
 const Issue=require('../models/Issue');
-
+const { chargeAi } = require('../services/quotaService');
 // POST /api/issues/explain   body: { "url": "https://github.com/owner/repo/issues/123" }
 async function explainIssue(req,res,next)
 {
@@ -18,7 +18,7 @@ async function explainIssue(req,res,next)
         const cached=await Issue.findOne({ githubIssueID: issue.githubIssueID });
         if(cached && cached.explanation)
             return res.status(200).json(cached);
-
+        await chargeAi(req.user._id,1);
         // 3. Not cached: ask the LLM.
         const explanation=await generateExplanation(issue);
 
