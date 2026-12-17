@@ -3,9 +3,10 @@ import {apiCall} from '../api'
 import {useAuth} from '../context/AuthContext'
 import {LANGUAGES} from '../constants'
 import IssueCard from '../components/IssueCard'
+import Hero from '../components/Hero'
 export default function FeedPage()
 {
-    const {user}=useAuth();
+    const { user, loading } = useAuth();
     const [language,setLanguage]=useState('javascript');
     const [issues,setIssues]=useState([]);
     const [page,setPage]=useState(1);
@@ -81,7 +82,9 @@ export default function FeedPage()
     }
 
     return(
-        <section>
+        <>
+        {!loading && !user && <Hero />}
+        <section id='feed'>
         <div className="page-head">
             <h2>Good first issues</h2>
             <select value={language} onChange={(e) => setLanguage(e.target.value)}>
@@ -109,5 +112,6 @@ export default function FeedPage()
         </button>
         )}
         </section>
-    )
+        </>
+    );
 }

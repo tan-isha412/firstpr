@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { LANGUAGES, SKILL_LEVELS } from '../constants';
 
 // Languages (first one = default feed language) and skill level → PATCH /api/auth/me
-export default function Preferences()
+export default function Preferences({ onSaved, submitLabel = 'Save preferences' })
 {
     const { user, setUser } = useAuth();
     const [languages, setLanguages] = useState(user.languages ?? []);
@@ -27,6 +27,7 @@ export default function Preferences()
             const data = await apiCall('/auth/me', { method: 'PATCH', body: JSON.stringify({ languages, skillLevel }) });
             setUser(data.user);   // the navbar and feed see the change immediately
             setState('saved');
+            onSaved?.();
         }
         catch (err)
         {
@@ -54,7 +55,7 @@ export default function Preferences()
                 </select>
             </label>
             <button type="submit" disabled={state === 'saving'}>
-                {state === 'saving' ? 'Saving…' : 'Save preferences'}
+                {state === 'saving' ? 'Saving…' : submitLabel}
             </button>
             {state === 'saved' && <span className="saved">Saved ✓</span>}
             {state === 'error' && <span className="error">{error}</span>}

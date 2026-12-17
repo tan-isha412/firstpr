@@ -147,3 +147,132 @@ button:disabled { opacity: 0.6; cursor: default; }
 .link-button.check { color: var(--accent); white-space: nowrap; }
 .file-list { padding-left: 20px; }
 .file-list li { margin: 4px 0; word-break: break-all; }
+
+/* Landing hero (only shown when logged out) */
+html { scroll-behavior: smooth; }          /* "Browse issues ↓" glides down instead of jumping */
+#feed { scroll-margin-top: 16px; }          /* leave a little space above the feed after scrolling */
+.hero {
+  padding: 40px 0 32px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.hero h1 {
+  font-size: 40px;
+  line-height: 1.15;
+  color: var(--text-h);
+  margin: 0 0 12px;
+  max-width: 760px;
+}
+.hero-sub {
+  font-size: 18px;
+  max-width: 620px;                         /* short lines are easier to read */
+  color: var(--muted);
+  margin: 0;
+}
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  margin: 24px 0 28px;
+}
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  padding: 10px 18px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.btn-primary:hover { text-decoration: none; filter: brightness(1.1); }
+.hero-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.hero-steps li {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  background: var(--card-bg);
+}
+.hero-steps strong { display: block; color: var(--text-h); margin-bottom: 4px; }
+@media (max-width: 600px) {
+  .hero { padding-top: 24px; }
+  .hero h1 { font-size: 30px; }
+  .hero-steps { grid-template-columns: 1fr; }   /* stack the steps on phones */
+}
+
+/* Welcome page (first-run onboarding) */
+#welcome {
+  max-width: 560px;
+  margin: 32px auto;
+}
+#welcome > div:first-child {                /* avatar + greeting + one line, centred */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+#welcome img {
+  order: -1;                                /* show the avatar above the heading */
+  border-radius: 50%;
+  border: 3px solid var(--accent-bg);
+}
+#welcome h1 { font-size: 32px; line-height: 1.2; color: var(--text-h); margin: 0; }
+#welcome p { color: var(--muted); margin: 0; }
+#welcome .prefs { padding: 20px; background: var(--card-bg); }
+#welcome .prefs button[type="submit"] {     /* the one main action on this page */
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  padding: 10px 18px;
+}
+@media (max-width: 600px) {
+  #welcome { margin-top: 16px; }
+  #welcome h1 { font-size: 26px; }
+}
+
+/* 404 page */
+.not-found {
+  max-width: 480px;
+  margin: 64px auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.not-found h1 { font-size: 36px; color: var(--text-h); margin: 0 0 4px; }
+.not-found p { margin: 0; }
+.not-found .btn-primary { margin-top: 16px; }
+
+/* Phone fixes (Part 6) */
+code { overflow-wrap: anywhere; }            /* long file paths break instead of widening the page */
+.card { min-width: 0; }                      /* grid items may shrink below their longest word */
+.card-main { overflow-wrap: anywhere; }      /* long titles like a/b/c/d.js wrap inside the card */
+.navbar a, .navbar button { white-space: nowrap; }
+@media (max-width: 600px) {
+  .navbar { padding: 10px 16px; }
+  .navbar div { gap: 10px; }
+  .navbar span { display: none; }            /* hide the username on phones; the avatar stays */
+}
+
+/* AI uses left (navbar) */
+.navbar .ai-left {
+  font-size: 13px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  background: var(--accent-bg);
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .navbar span.ai-left { display: inline; }   /* the username is hidden on phones; this stays */
+}

@@ -4,7 +4,7 @@ const crypto=require('crypto');
 const { z } = require('zod');
 const User=require('../models/User');
 const { FEED_LANGUAGES } = require('../services/githubService');
-
+const { aiLeft, DAILY_AI_LIMIT } = require('../services/quotaService');
 // What a user may change about themselves. .strict() rejects any other field (e.g. githubID).
 const PreferencesSchema = z.object({
     languages: z.array(z.enum(FEED_LANGUAGES)).max(5).optional(),
@@ -37,9 +37,9 @@ async function githubCallback(req,res,next)
             maxAge: 7*24 * 60 * 60 * 1000});
     res.redirect(process.env.CLIENT_URL);
 }
-function getMe(req,res)
+function getMe(req, res)
 {
-    res.status(200).json({user:req.user});
+    res.status(200).json({ user: req.user, ai: { limit: DAILY_AI_LIMIT, left: aiLeft(req.user) } });
 }
 // PATCH /api/auth/me   body: { "languages": ["python"], "skillLevel": "Intermediate" }
 async function updateMe(req,res,next)
@@ -54,7 +54,7 @@ async function updateMe(req,res,next)
         const changes = {};
         if (languages) changes.languages = [...new Set(languages)];   // drop duplicates
         if (skillLevel) changes.skillLevel = skillLevel;
-
+        changes.onBoarded=true;
         const user = await User.findByIdAndUpdate(req.user._id, { $set: changes }, { returnDocument: 'after', runValidators: true });
         res.status(200).json({ user });
     }

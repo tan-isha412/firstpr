@@ -5,6 +5,7 @@ const {findLinkedPR,fetchIssue}=require('../services/githubService');
 const httpError=require('../utils/httpError');
 const {RepoIndex}=require('../models/RepoIndex');
 const {findRelevantFiles}=require('../services/indexService');
+const { chargeAi } = require('../services/quotaService');
 const MAX_SAVED=50;
 async function fetchContribution(req,res,next)
 {
@@ -105,7 +106,7 @@ async function getHint(req,res,next)
     if (contri.hintLevel >= 3) 
         throw httpError(400, 'No more hints. Time to ask the maintainer!')
     const level = contri.hintLevel + 1;
-
+    await chargeAi(req.user._id);
     const result = await generateHint({
         issue: contri.issue,
         level,
@@ -183,6 +184,7 @@ async function getRelevantFiles(req,res)
         return res.json({ repo: index.repo, files: c.relevantFiles });
 
     const query=`${c.issue.title}\n\n${c.issue.body ?? ''}`.slice(0, 4000);   
+    await chargeAi(req.user._id);
     const files=await findRelevantFiles(index.repo, query);
     c.relevantFiles=files;
     c.filesCommitSha=index.commitSha;
