@@ -3,11 +3,11 @@ import { useAuth } from '../context/AuthContext';
 
 export default function Navbar()
 {
-    const { user, loading, logOut } = useAuth();
-
+    const { user, loading, logOut, ai } = useAuth();
     const ele = loading ? null
         : user ? (
             <>
+                {ai && <span className="ai-left" title="AI uses left today">⚡ {ai.left}</span>}
                 <img src={user.avatarUrl} alt={user.userName} width="28" height="28" />
                 <span>{user.userName}</span>
                 <button onClick={logOut}>Log out</button>
