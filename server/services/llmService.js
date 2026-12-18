@@ -1,5 +1,6 @@
 const { GoogleGenAI } = require('@google/genai');
 const { z } = require('zod');
+const {checkCitations}=require('../utils/citations');
 const { SYSTEM_PROMPT, buildUserPrompt } = require('../prompts/explainIssue');
 const {HINT_SYSTEM_PROMPT, buildHintPrompt}=require('../prompts/hint');
 const httpError = require('../utils/httpError');
@@ -7,7 +8,7 @@ const LLM_TIMEOUT_MS=20000;
 const RETRYABLE_STATUSES = [429, 500, 503, 504];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// 1. The shape we expect back (same 8 fields the system prompt describes).
+// 1. The shape we expect back (same 9 fields the system prompt describes).
 const IssueExplanationSchema = z.object({
   summary: z.string(),
   difficulty: z.enum(['easy', 'medium', 'hard']),
@@ -17,6 +18,7 @@ const IssueExplanationSchema = z.object({
   mentionedFiles: z.array(z.string()),
   questionsToAskMaintainer: z.array(z.string()),
   warnings: z.array(z.string()),
+  filesToLookAt: z.array(z.object({ path: z.string(), reason: z.string() })),
 });
 const HintSchema = z.object({
   hint: z.string(),
@@ -40,11 +42,11 @@ function getClient() {
 // 3. Takes the clean issue object from githubService.fetchIssue()
 //    and returns a validated explanation object. No req/res here: services
 //    return data or throw errors; the controller sends the response.
-async function explainIssue(issue) 
+async function explainIssue(issue,context=null) 
 {
   const response = await callGemini({
     model: process.env.GEMINI_MODEL,
-    contents: buildUserPrompt(issue), // the data (changes every request)
+    contents: buildUserPrompt(issue,context), // the data (changes every request)
     config: {
       systemInstruction: SYSTEM_PROMPT, // the rules (same every request)
       responseMimeType: 'application/json',

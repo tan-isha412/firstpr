@@ -1,13 +1,17 @@
-const { explainIssue: generateExplanation }=require('../services/llmService');
-const { fetchIssue,searchGoodFirstIssue,FEED_LANGUAGES }=require('../services/githubService');
+const { RepoIndex } = require('../models/RepoIndex');
+const { findRelevantChunks, getRepoDocs, getKnownPaths } = require('../services/indexService');
+const { checkCitations } = require('../utils/citations');
+const { PROMPT_VERSION } = require('../prompts/explainIssue');
 const Issue=require('../models/Issue');
 const { chargeAi } = require('../services/quotaService');
+const { explainIssue: generateExplanation }=require('../services/llmService');
+const { fetchIssue,searchGoodFirstIssue,FEED_LANGUAGES }=require('../services/githubService');
 // POST /api/issues/explain   body: { "url": "https://github.com/owner/repo/issues/123" }
 async function explainIssue(req,res,next)
 {
     try
     {
-        const {url}=req.body;
+        const { url, regenerate = false } = req.body;
         if(!url)
             return res.status(400).json({ message: 'url is required' });
 
@@ -16,18 +20,49 @@ async function explainIssue(req,res,next)
 
         // 2. Cache check: if we already explained this issue, don't call the LLM again.
         const cached=await Issue.findOne({ githubIssueID: issue.githubIssueID });
-        if(cached && cached.explanation)
-            return res.status(200).json(cached);
+        const index = await RepoIndex.findOne({ repo: issue.repo.toLowerCase(), status: 'ready' });
+        if (cached?.explanation && !regenerate)
+            return res.status(200).json(cached);                    // normal case: free
+        if (regenerate)
+        {
+            if (!index)
+                return res.status(409).json({ message: "This repository isn't indexed yet" });
+            const meta = cached?.explanationMeta;
+            if (meta?.grounded && meta.commitSha === index.commitSha && meta.promptVersion === PROMPT_VERSION)
+                return res.status(200).json(cached);                // already the best answer: free
+        }
         await chargeAi(req.user._id,1);
+        let context=null;
+        if (index)
+        {
+            try
+            {
+                const queryText = `${issue.title}\n${(issue.body || '').slice(0, 1000)}`;
+                const [chunks, docs] = await Promise.all([
+                    findRelevantChunks(index.repo, queryText),
+                    getRepoDocs(index),
+                ]);
+                context = { chunks, docs };
+            }
+            catch (err)
+            {
+                console.warn('retrieval failed, explaining without code:', err.message);
+                context = null;
+            }
+        }
         // 3. Not cached: ask the LLM.
-        const explanation=await generateExplanation(issue);
-
+        const raw=await generateExplanation(issue,context);
+        const knownPaths = context ? await getKnownPaths(index.repo) : new Set()
+        const { explanation, report } = checkCitations(raw, knownPaths, issue)
+        const grounded = context !== null && context.chunks.length > 0;
+        console.log(`explain ${issue.repo}#${issue.number} grounded=${grounded} dropped=${report.dropped.length} suspicious=${report.suspicious.length}`);
         // 4. Save it. upsert = create the document if it doesn't exist yet.
         //    isAssigned isn't in the Issue model, so we leave it out.
         const { isAssigned, ...issueFields }=issue;
         const saved=await Issue.findOneAndUpdate(
             { githubIssueID: issue.githubIssueID },
-            { ...issueFields, difficulty: explanation.difficulty, explanation },
+            { ...issueFields, difficulty: explanation.difficulty, explanation ,explanationMeta:{  grounded, commitSha: grounded ? index.commitSha : null,
+                             promptVersion: PROMPT_VERSION, explainedAt: new Date() }},
             { upsert: true, returnDocument: 'after', runValidators: true }
         );
 

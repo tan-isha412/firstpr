@@ -1,6 +1,6 @@
 const { RepoIndex } = require('../models/RepoIndex');    
 const { CodeChunk } = require('../models/CodeChunk');    
-const { getRepoFiles, fetchFileText } = require('./githubService');
+const { getRepoFiles, fetchFileText ,getProjectDocs} = require('./githubService');
 const { chunkFile } = require('../utils/chunker');
 const { embedTexts, cosine } = require('./embeddingService');
 const MAX_CHUNKS = 800;
@@ -67,4 +67,44 @@ async function findRelevantFiles(repo, queryText, limit = 5)
         .sort((a, b) => b.score - a.score)   
         .slice(0, limit);
 }
-module.exports={indexRepo, findRelevantFiles};
+async function findRelevantChunks(repo, queryText, { limit = 6, maxPerFile = 2 }={})
+{
+    repo=repo.toLowerCase();
+    const chunks=await CodeChunk.find({repo}).select('path startLine endLine embedding').lean();
+    if(chunks.length===0)
+        return [];
+    const [queryVector] = await embedTexts([queryText], 'CODE_RETRIEVAL_QUERY');   // Vector embedding of the queryText
+    const scored = chunks
+    .map((c) => ({ id: c._id, path: c.path, startLine: c.startLine, endLine: c.endLine, score: cosine(queryVector, c.embedding) }))
+    .sort((a, b) => b.score - a.score);
+
+    const perFile = new Map();      // path → how many chunks we already took from it
+    const picked = [];
+    for (const c of scored)
+    {
+        const taken = perFile.get(c.path) || 0;
+        if (taken >= maxPerFile) continue;     // this file already has its 2
+        perFile.set(c.path, taken + 1);
+        picked.push(c);
+        if (picked.length === limit) break;    // got our 6
+    }
+    const texts = await CodeChunk.find({ _id: { $in: picked.map((c) => c.id) } }).select('text').lean();
+    const textById = new Map(texts.map((t) => [String(t._id), t.text]));
+    return picked.map(({ id, ...c }) => ({ ...c, text: textById.get(String(id)) }));
+}
+async function getRepoDocs(index)
+{
+    if(index.docs?.commitSha && index.docs.commitSha===index.commitSha) return index.docs;
+    const docs=await getProjectDocs(index.repo);
+    const d = await RepoIndex.updateOne(
+        { repo: index.repo },
+        { $set: { docs: { ...docs, commitSha: index.commitSha } } }
+    );
+    return docs;
+}
+async function getKnownPaths(repo)
+{
+    const paths = await CodeChunk.distinct('path', { repo: repo.toLowerCase() });
+    return new Set(paths);
+}
+module.exports={indexRepo, findRelevantFiles,findRelevantChunks,getRepoDocs,getKnownPaths};

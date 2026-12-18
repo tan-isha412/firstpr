@@ -11,6 +11,10 @@ const SKIP = ['node_modules/', 'dist/', 'build/', 'vendor/', '.min.', 'package-l
 const MAX_FILE_BYTES = 40000;
 const MAX_FILES = 150;
 
+const README_PATHS = ['README.md', 'Readme.md', 'readme.md', 'README.rst', 'README'];
+const CONTRIBUTING_PATHS = ['CONTRIBUTING.md', 'Contributing.md', 'contributing.md', '.github/CONTRIBUTING.md', 'docs/CONTRIBUTING.md', 'CONTRIBUTING.rst'];
+const MAX_DOC_CHARS = 6000;
+
 function parseIssueUrl(url) {
   const match = ISSUE_URL_REGEX.exec(url?.trim() ?? '');
   if (!match) return null;
@@ -188,4 +192,24 @@ async function fetchFileText(repo,path)
     return '';
   }
 }
-module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES ,getRepoFiles,fetchFileText};
+async function firstFound(repo, paths)
+{
+  for(const p of paths)
+  {
+      const text=await fetchFileText(repo, p);
+      if(text!=="")
+      {
+        const clean=text.replace(/<!--[\s\S]*?-->/g, '');
+        if(clean.length>MAX_DOC_CHARS)
+          return clean.slice(0,MAX_DOC_CHARS) + '\n[cut off here]';
+        return clean;
+      }
+  }
+  return '';
+}
+async function getProjectDocs(repo)
+{
+  const [readme, contributing] = await Promise.all([firstFound(repo, README_PATHS), firstFound(repo, CONTRIBUTING_PATHS)]);
+  return {readme,contributing};
+}
+module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES ,getRepoFiles,fetchFileText,firstFound,getProjectDocs};

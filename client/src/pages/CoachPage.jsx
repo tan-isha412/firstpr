@@ -21,7 +21,7 @@ export default function CoachPage()
     const [repoStatus, setRepoStatus] = useState('checking');   // checking | not_indexed | indexing | ready | failed
     const [files, setFiles] = useState(null);
     const [filesError, setFilesError] = useState('');
-    async function explain()
+    async function explain(regenerate = false)
     {
         setExplaining(true);
         setExplainError('');
@@ -29,7 +29,7 @@ export default function CoachPage()
         {
             const issue = await apiCall('/issues/explain', {
                 method: 'POST',
-                body: JSON.stringify({ url: data.issue.url }),
+                body: JSON.stringify({ url: data.issue.url, regenerate }),
             });
             setData((prev) => ({ ...prev, issue }));
             refreshMe();                 // update the ⚡ count in the navbar
@@ -169,8 +169,12 @@ export default function CoachPage()
     if (status === 'error') return <p className="error">{error}</p>;
 
     const e = data.issue.explanation;
+    const meta = data.issue.explanationMeta;      // how the explanation was made (older ones have none)
     const ele = e ? (
         <>
+            {meta?.grounded
+                ? <p className="grounded-badge">✓ Based on the code (commit <code>{meta.commitSha?.slice(0, 7)}</code>)</p>
+                : <p className="muted">Based on the issue text only</p>}
             <p>{e.summary}</p>
             <p><strong>Difficulty:</strong> {e.difficulty}. {e.difficultyReason}</p>
 
@@ -179,6 +183,21 @@ export default function CoachPage()
 
             <h4>First steps</h4>
             <ol>{e.firstSteps.map((s) => <li key={s}>{s}</li>)}</ol>
+
+            {e.filesToLookAt?.length > 0 && (
+                <>
+                    <h4>Files to look at</h4>
+                    <ul className="files-to-look-at">
+                        {e.filesToLookAt.map((f) => (
+                            <li key={f.path}>
+                                <a href={`https://github.com/${data.issue.repo}/blob/${meta?.commitSha || 'HEAD'}/${f.path}`}
+                                   target="_blank" rel="noreferrer"><code>{f.path}</code> ↗</a>
+                                <p className="muted">{f.reason}</p>
+                            </li>
+                        ))}
+                    </ul>
+                </>
+            )}
 
             {e.mentionedFiles.length > 0 && (
                 <>
@@ -196,11 +215,18 @@ export default function CoachPage()
                     <ul>{e.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
                 </>
             )}
+
+            {!meta?.grounded && repoStatus === 'ready' && (
+                <button onClick={() => explain(true)} disabled={explaining}>
+                    {explaining ? 'Explaining…' : 'Explain again using the code (1 AI use)'}
+                </button>
+            )}
+            {explainError && <p className="error">{explainError}</p>}
         </>
     ) : (
     <>
         <p className="muted">No explanation yet.</p>
-        <button onClick={explain} disabled={explaining}>
+        <button onClick={() => explain()} disabled={explaining}>
             {explaining ? 'Explaining… (this can take 10–20 s)' : 'Explain this issue'}
         </button>
         {explainError && <p className="error">{explainError}</p>}
