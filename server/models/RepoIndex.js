@@ -28,7 +28,12 @@ const repoIndexSchema= new mongoose.Schema(
         error:
         {
             type:String
-        }
+        },
+        docs: {
+            readme:       { type: String, default: '' },
+            contributing: { type: String, default: '' },
+            commitSha:    { type: String },    
+        },
     },
     {
         timestamps:true

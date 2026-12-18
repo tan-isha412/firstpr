@@ -46,7 +46,14 @@ const issueSchema = new mongoose.Schema(
     explanation:
     {
       type:Object,
-    }
+    },
+    explanationMeta:                   //few facts about how the explanation was made
+    {
+    grounded:      { type: Boolean, default: false },   // was it based on the code?
+    commitSha:     { type: String },                    // which version of the code
+    promptVersion: { type: Number, default: 1 },        // which prompt wrote it
+    explainedAt:   { type: Date },
+},
   },
   {timestamps:true}
 );

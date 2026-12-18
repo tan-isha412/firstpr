@@ -16,7 +16,7 @@ app.set('trust proxy', 2);
 
 // 1. Parse JSON bodies
 app.use(express.json());
-app.use(cookieParser()); // FIX 20: like express.json() fills req.body, this fills req.cookies
+app.use(cookieParser()); 
 
 // 2. Log every request
 app.use((req, res, next) => {
@@ -35,8 +35,6 @@ app.get('/health', async (req, res) => {
   if (mongoose.connection.readyState !== 1)
     return res.status(503).json({ status: 'degraded', db: 'down' });
   try {
-    // A tiny real read. Being connected isn't enough: on Day 12 the server was
-    // connected but not ALLOWED to read (firstpr-prod vs firstpr_prod).
     await User.findOne().select('_id').lean().maxTimeMS(2000);
     res.json({ status: 'ok', db: 'up' });
   } catch {

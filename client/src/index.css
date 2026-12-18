@@ -276,3 +276,17 @@ code { overflow-wrap: anywhere; }            /* long file paths break instead of
 @media (max-width: 600px) {
   .navbar span.ai-left { display: inline; }   /* the username is hidden on phones; this stays */
 }
+
+/* Grounded explanation (Day 14) */
+.grounded-badge {
+  display: inline-block;
+  font-size: 13px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  background: var(--accent-bg);
+}
+.files-to-look-at { list-style: none; padding: 0; }
+.files-to-look-at li { margin-bottom: 10px; }
+.files-to-look-at p { margin: 2px 0 0; font-size: 14px; }
