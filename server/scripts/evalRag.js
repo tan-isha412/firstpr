@@ -9,7 +9,8 @@ const path = require('path');
 const mongoose = require('mongoose');
 const { fetchIssue } = require('../services/githubService');
 const llm = require('../services/llmService');
-const { indexRepo, findRelevantChunks, getRepoDocs, getKnownPaths } = require('../services/indexService');
+const { runIndexJob, findRelevantChunks, getRepoDocs, getKnownPaths } = require('../services/indexService');
+const { RepoIndex } = require('../models/RepoIndex');
 const { checkCitations } = require('../utils/citations');
 
 const REPO = 'gio-del/library';
@@ -82,8 +83,8 @@ async function run(issue, context, knownPaths, prFiles)
 {
     await mongoose.connect(DB);
     console.log(`Indexing ${REPO} (real embeddings, a few minutes on the free tier)…`);
-    const index = await indexRepo(REPO);
-    if (index.status !== 'ready') throw new Error(`Indexing failed: ${index.error}`);
+    const result = await runIndexJob(REPO);                 // throws if indexing fails
+    const index = await RepoIndex.findOneAndUpdate({ repo: REPO }, { status: 'ready', ...result }, { upsert: true, returnDocument: 'after' });
     console.log(`Indexed: ${index.fileCount} files, ${index.chunkCount} chunks @ ${index.commitSha.slice(0, 7)}`);
     const knownPaths = await getKnownPaths(REPO);
     const docs = await getRepoDocs(index);

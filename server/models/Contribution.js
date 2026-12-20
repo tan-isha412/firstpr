@@ -30,6 +30,16 @@ const contributionSchema = new mongoose.Schema(
     // Part 6 cache: the files found for this issue, and which version of the repo they came from
     relevantFiles: [{ path: String, startLine: Number, endLine: Number, score: Number, _id: false }],
     filesCommitSha: { type: String },
+    // Day 17: "Ask about this issue". Only the last MAX_CHAT messages are kept ($slice in the controller).
+    // stopped: why an answer ended early ('code' = cut by the no-code guard, 'user' = Stop pressed, 'error').
+    chat: [{
+      role: { type: String, enum: ['user', 'model'], required: true },
+      text: { type: String, default: '' },
+      grounded: { type: Boolean },
+      stopped: { type: String, enum: ['code', 'user', 'error'] },
+      at: { type: Date, default: Date.now },
+      _id: false,
+    }],
   },
   
   { timestamps: true }

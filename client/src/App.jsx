@@ -3,6 +3,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import WelcomePage from './pages/WelcomePage';
 import Navbar from './components/Navbar';
+import Footer from './components/Footer';
 import FeedPage from './pages/FeedPage';
 import CoachPage from './pages/CoachPage';
 import MyIssuesPage from './pages/MyIssuesPage';
@@ -13,16 +14,17 @@ function OnboardingGate({ children })
     const { pathname } = useLocation();       // which page are they on?
 
     if (!loading && user && !user.onBoarded && pathname !== '/welcome')
-        return <Navigate to="/welcome" replace />;   // ❌ not through: go to welcome
+        return <Navigate to="/welcome" replace />;   // not through: go to welcome
 
-    return children;                                  // ✅ through: show the page they asked for
+    return children;                                  // through: show the page they asked for
 }
 function App() {
 
   return (
     <>
-     <Navbar/>
-      <main>
+      <a className="skip-link" href="#main">Skip to content</a>
+      <Navbar/>
+      <main id="main">
         <OnboardingGate>
           <Routes>
               <Route path="/"        element={<FeedPage />} />
@@ -33,7 +35,7 @@ function App() {
           </Routes>
       </OnboardingGate>
       </main>
-      
+      <Footer />
     </>
   )
 }

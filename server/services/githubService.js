@@ -212,4 +212,12 @@ async function getProjectDocs(repo)
   const [readme, contributing] = await Promise.all([firstFound(repo, README_PATHS), firstFound(repo, CONTRIBUTING_PATHS)]);
   return {readme,contributing};
 }
-module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES ,getRepoFiles,fetchFileText,firstFound,getProjectDocs};
+// Latest commit SHA on the default branch, or null if GitHub didn't answer.
+async function getHeadSha(repo)
+{
+    const res = await githubFetch(`https://api.github.com/repos/${repo}/commits?per_page=1`);
+    if (!res.ok) return null;                 // deleted, renamed, or rate-limited: try again next time
+    const [latest] = await res.json();
+    return latest?.sha ?? null;
+}
+module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES ,getRepoFiles,fetchFileText,firstFound,getProjectDocs,getHeadSha};

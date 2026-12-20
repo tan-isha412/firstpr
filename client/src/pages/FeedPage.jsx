@@ -1,117 +1,163 @@
-import {useState,useEffect} from 'react'
-import {apiCall} from '../api'
-import {useAuth} from '../context/AuthContext'
-import {LANGUAGES} from '../constants'
-import IssueCard from '../components/IssueCard'
-import Hero from '../components/Hero'
+import { useState, useEffect } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { apiCall } from '../api';
+import { useAuth } from '../context/AuthContext';
+import { LANGUAGES } from '../constants';
+import IssueCard from '../components/IssueCard';
+import Hero from '../components/Hero';
+
+function SkeletonRows()
+{
+    return (
+        <div aria-hidden="true">
+            {[0, 1, 2, 3, 4].map((i) => (
+                <div key={i} className="skeleton-row">
+                    <span className="skeleton" style={{ width: 140, height: 12 }} />
+                    <span className="skeleton" style={{ width: `${60 + ((i * 13) % 30)}%`, height: 18 }} />
+                    <span className="skeleton" style={{ width: 180, height: 12 }} />
+                </div>
+            ))}
+        </div>
+    );
+}
+
 export default function FeedPage()
 {
     const { user, loading } = useAuth();
-    const [language,setLanguage]=useState('javascript');
-    const [issues,setIssues]=useState([]);
-    const [page,setPage]=useState(1);
-    const [hasMore,setHasMore]=useState(false);
-    const [status,setStatus]=useState('loading');
-    const [error,setError]=useState('');
-    const [loadingMore,setLoadingMore]=useState(false);
-    const [savedIds,setSavedIds]=useState(new Set());   // githubIssueIDs this user already saved
+    const userId = user?._id;
+    const firstLanguage = user?.languages?.[0];
+    const [language, setLanguage] = useState('javascript');
+    const [issues, setIssues] = useState([]);
+    const [page, setPage] = useState(1);
+    const [hasMore, setHasMore] = useState(false);
+    const [status, setStatus] = useState('loading');
+    const [error, setError] = useState('');
+    const [moreError, setMoreError] = useState('');
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [reload, setReload] = useState(0);
+    const [savedIds, setSavedIds] = useState(new Set());   // githubIssueIDs this user already saved
 
     // When the user is known, start on their first preferred language
-    useEffect(()=>{
-        if(user?.languages?.length)
-            setLanguage(user.languages[0]);
-    },[user]);
+    useEffect(() => {
+        if (firstLanguage)
+            setLanguage(firstLanguage);
+    }, [firstLanguage]);
 
-    // Logged in → fetch their saved issues once, so those cards show "Saved ✓"
-    useEffect(()=>{
-        if(!user)
+    // Logged in → fetch their saved issues once, so those rows show "Saved"
+    useEffect(() => {
+        if (!userId)
         {
             setSavedIds(new Set());
             return;
         }
-        const controller=new AbortController();
-        apiCall('/contributions',{signal:controller.signal})
-            .then((list)=>setSavedIds(new Set(list.map((c)=>c.issue?.githubIssueID))))
-            .catch(()=>{});   // the feed still works without this
-        return ()=>controller.abort();
-    },[user]);
+        const controller = new AbortController();
+        apiCall('/contributions', { signal: controller.signal })
+            .then((list) => setSavedIds(new Set(list.map((c) => c.issue?.githubIssueID))))
+            .catch(() => {});   // the feed still works without this
+        return () => controller.abort();
+    }, [userId]);
 
-    useEffect(()=>{
-        const controller=new AbortController();
+    useEffect(() => {
+        const controller = new AbortController();
         async function load()
         {
             setStatus('loading');
+            setMoreError('');
             try
             {
-                const data=await apiCall(`/issues/feed?language=${language}&page=1`,{
-                    signal:controller.signal
-                });
+                const data = await apiCall(`/issues/feed?language=${language}&page=1`, { signal: controller.signal });
                 setIssues(data.issues);
                 setPage(1);
                 setHasMore(data.hasMore);
                 setStatus('ready');
             }
-            catch(err)
+            catch (err)
             {
-                if(err.name==='AbortError') return;
+                if (err.name === 'AbortError') return;
                 setError(err.message);
                 setStatus('error');
             }
         }
         load();
-        return ()=>controller.abort();
-    },[language]);
+        return () => controller.abort();
+    }, [language, reload]);
 
     async function getMorePage()
     {
         const next = page + 1;
         setLoadingMore(true);
+        setMoreError('');
         try
         {
-            const data=await apiCall(`/issues/feed?language=${language}&page=${next}`);
-            setIssues((prev)=>[...prev,...data.issues]);
+            const data = await apiCall(`/issues/feed?language=${language}&page=${next}`);
+            setIssues((prev) => [...prev, ...data.issues.filter((i) => !prev.some((p) => p.githubIssueID === i.githubIssueID))]);
             setHasMore(data.hasMore);
             setPage(next);
         }
-        catch(err)
+        catch (err)
         {
-            setStatus('error');
-            setError(err.message);
+            setMoreError(err.message);   // keep the issues already shown
         }
         finally { setLoadingMore(false); }
     }
 
-    return(
+    const preferred = new Set(user?.languages ?? []);
+    const current = LANGUAGES.find((l) => l.value === language)?.label;
+    const Title = !loading && !user ? 'h2' : 'h1';      // on the landing page the hero has the h1
+    return (
         <>
-        {!loading && !user && <Hero />}
-        <section id='feed'>
-        <div className="page-head">
-            <h2>Good first issues</h2>
-            <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-                {LANGUAGES.map((l)=>(
-                    <option key={l.value} value={l.value}>{l.label}</option>
-                ))}
-            </select>
-        </div>
-        <p className="muted">Open, unassigned, no linked PR, active in the last 30 days.</p>
-        {status==='loading' && <p>Loading issues...</p>}
-        {status==='error' && <p className="error">{error}</p>}
-        {status==='ready' && issues.length===0 && <p>No live issues right now</p>}
-        {status==='ready' &&
-            (
-                <ul className="card-list">
-                    {issues.map((issue)=>(
-                        <IssueCard key={issue.githubIssueID} issue={issue} alreadySaved={savedIds.has(issue.githubIssueID)}/>
+            {!loading && !user && <Hero />}
+            <section id="feed" aria-labelledby="feed-title">
+                <div className="page-head">
+                    <Title id="feed-title" className="feed-title">Good first issues</Title>
+                </div>
+                <p className="page-lede">Open, unassigned, no linked pull request, active in the last 30 days.</p>
+
+                <div className="lang-tabs" role="group" aria-label="Language">
+                    {LANGUAGES.map((l) => (
+                        <button key={l.value} type="button" className="lang-tab" aria-pressed={language === l.value}
+                                onClick={() => setLanguage(l.value)}>
+                            {l.label}
+                            {preferred.has(l.value) && <span className="pref-dot" title="One of your languages" />}
+                        </button>
                     ))}
-                </ul>
-            )
-        }
-        {status === 'ready' && hasMore && (
-        <button className="load-more" onClick={getMorePage} disabled={loadingMore}>
-            {loadingMore ? 'Loading…' : 'Load more'}
-        </button>
-        )}
-        </section>
+                </div>
+
+                <div aria-live="polite" aria-busy={status === 'loading'}>
+                    {status === 'loading' && <SkeletonRows />}
+                    {status === 'error' && (
+                        <div className="empty" role="alert">
+                            <h3>Couldn't load issues</h3>
+                            <p>{error}</p>
+                            <button className="btn btn-secondary" onClick={() => setReload((n) => n + 1)}>
+                                <RotateCcw size={15} aria-hidden="true" /> Try again
+                            </button>
+                        </div>
+                    )}
+                    {status === 'ready' && issues.length === 0 && (
+                        <div className="empty">
+                            <h3>No free {current} issues right now</h3>
+                            <p>Everything recent is taken or already has a pull request. Try another language.</p>
+                        </div>
+                    )}
+                    {status === 'ready' && issues.length > 0 && (
+                        <ul className="issue-list">
+                            {issues.map((issue) => (
+                                <IssueCard key={issue.githubIssueID} issue={issue} alreadySaved={savedIds.has(issue.githubIssueID)} />
+                            ))}
+                        </ul>
+                    )}
+                </div>
+
+                {status === 'ready' && (hasMore || moreError) && (
+                    <div className="load-more">
+                        <button className="btn btn-secondary" onClick={getMorePage} disabled={loadingMore}>
+                            {loadingMore ? 'Loading…' : moreError ? 'Try again' : 'Show more issues'}
+                        </button>
+                    </div>
+                )}
+                {moreError && <p className="error-text load-more-error" role="alert">{moreError}</p>}
+            </section>
         </>
     );
 }

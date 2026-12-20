@@ -1,7 +1,9 @@
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const express = require('express');
 const cookieParser = require('cookie-parser');
+const helmet = require('helmet');
 const mongoose = require('mongoose');
+const { requestLog, requireJson, apiLimiter, checkEnv } = require('./middleware/security');
 const User = require('./models/User');
 
 const databaseConnect = require('./configs/db');
@@ -14,16 +16,17 @@ const errorHandler = require('./middleware/error');
 const app = express();
 app.set('trust proxy', 2);
 
-// 1. Parse JSON bodies
-app.use(express.json());
-app.use(cookieParser()); 
+// 1. Security headers (Day 21): HSTS, no sniffing, no framing, a strict CSP for anything served here.
+app.use(helmet());
 
-// 2. Log every request
-app.use((req, res, next) => {
-  console.log(`${req.method} ${req.originalUrl}`);
-  next();
-});
-app.use('/api', (req, res, next) => {
+// 2. One JSON log line per request (path only, never the query string)
+app.use(requestLog);
+
+// 3. Parse JSON bodies (small: nothing we accept is bigger than a 1000-character question) and cookies
+app.use(express.json({ limit: '20kb' }));
+app.use(cookieParser());
+
+app.use('/api', apiLimiter, requireJson, (req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
 });
@@ -52,9 +55,12 @@ app.use(notFound);
 app.use(errorHandler);
 
 async function startServer() {
+  checkEnv();
   await databaseConnect();
   const PORT = process.env.PORT || 5000;
   app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 }
 
-startServer();
+// Day 18: tests import the app without starting a server or connecting to the real database.
+if (require.main === module) startServer();
+module.exports = app;

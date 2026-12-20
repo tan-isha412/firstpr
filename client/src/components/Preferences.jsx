@@ -1,9 +1,17 @@
 import { useState } from 'react';
+import { Check } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES, SKILL_LEVELS } from '../constants';
 
-// Languages (first one = default feed language) and skill level → PATCH /api/auth/me
+const SKILL_HELP = {
+    Beginner: 'More explanation, smaller steps.',
+    Intermediate: 'Less hand-holding, more pointers.',
+    Advanced: 'Short, direct answers.',
+};
+const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th'];
+
+// Languages (the first one picked opens the feed) and skill level → PATCH /api/auth/me
 export default function Preferences({ onSaved, submitLabel = 'Save preferences' })
 {
     const { user, setUser } = useAuth();
@@ -36,29 +44,45 @@ export default function Preferences({ onSaved, submitLabel = 'Save preferences' 
         }
     }
 
+    const first = LANGUAGES.find((l) => l.value === languages[0]);
     return (
         <form className="prefs" onSubmit={save}>
-            <h3>Preferences</h3>
-            <fieldset>
-                <legend>Languages (the first one ticked opens your feed)</legend>
-                {LANGUAGES.map((l) => (
-                    <label key={l.value}>
-                        <input type="checkbox" checked={languages.includes(l.value)} onChange={() => toggle(l.value)} />
-                        {l.label}
-                    </label>
-                ))}
+            <fieldset className="field">
+                <legend>Languages you can read</legend>
+                <p className="hint">{first ? `Your feed opens on ${first.label}.` : 'Pick one or more. Your feed opens on the first one.'}</p>
+                <div className="choice-row">
+                    {LANGUAGES.map((l) => {
+                        const index = languages.indexOf(l.value);
+                        return (
+                            <button key={l.value} type="button" className="choice" aria-pressed={index !== -1} onClick={() => toggle(l.value)}>
+                                {index !== -1 && <Check size={14} aria-hidden="true" />}
+                                {l.label}
+                                {index !== -1 && languages.length > 1 && <span className="order">{ORDINALS[index]}</span>}
+                            </button>
+                        );
+                    })}
+                </div>
             </fieldset>
-            <label>
-                Skill level{' '}
-                <select value={skillLevel} onChange={(e) => { setSkillLevel(e.target.value); setState('idle'); }}>
-                    {SKILL_LEVELS.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-            </label>
-            <button type="submit" disabled={state === 'saving'}>
-                {state === 'saving' ? 'Saving…' : submitLabel}
-            </button>
-            {state === 'saved' && <span className="saved">Saved ✓</span>}
-            {state === 'error' && <span className="error">{error}</span>}
+            <fieldset className="field">
+                <legend>How much help do you want?</legend>
+                <div className="segmented">
+                    {SKILL_LEVELS.map((s) => (
+                        <label key={s}>
+                            <input type="radio" name="skill" value={s} checked={skillLevel === s}
+                                   onChange={() => { setSkillLevel(s); setState('idle'); }} />
+                            <span>{s}</span>
+                        </label>
+                    ))}
+                </div>
+                <p className="meta">{SKILL_HELP[skillLevel]} Explanations, hints and answers follow this.</p>
+            </fieldset>
+            <div className="prefs-actions">
+                <button className="btn btn-primary" type="submit" disabled={state === 'saving'}>
+                    {state === 'saving' ? 'Saving…' : submitLabel}
+                </button>
+                {state === 'saved' && <span className="success-text" role="status">Saved</span>}
+                {state === 'error' && <span className="error-text" role="alert">{error}</span>}
+            </div>
         </form>
     );
 }

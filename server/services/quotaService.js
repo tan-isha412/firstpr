@@ -24,9 +24,18 @@ async function chargeAi(userId, cost = 1)
     if (!user) throw httpError(429, 'Daily AI limit reached. It resets at midnight IST.');
     return DAILY_AI_LIMIT - user.aiUsage.count;   // uses left
 }
+// Give uses back when the AI failed before producing anything (Day 17 chat).
+// Only touches today's counter and never goes below 0.
+async function refundAi(userId, cost = 1)
+{
+    await User.updateOne(
+        { _id: userId, 'aiUsage.day': today(), 'aiUsage.count': { $gte: cost } },
+        { $inc: { 'aiUsage.count': -cost } }
+    );
+}
 function aiLeft(user)
 {
     if (user.aiUsage?.day !== today()) return DAILY_AI_LIMIT;
     return Math.max(0, DAILY_AI_LIMIT - user.aiUsage.count);
 }
-module.exports = { chargeAi, aiLeft, DAILY_AI_LIMIT };
+module.exports = { chargeAi, refundAi, aiLeft, DAILY_AI_LIMIT, today };

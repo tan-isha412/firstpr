@@ -1,18 +1,41 @@
+import { ArrowDown, Lock } from 'lucide-react';
+import { SignInButton } from './Brand';
+
+// The route a first contribution takes. The last stop is the only one in marker orange.
+const STOPS = [
+    { title: 'Find', text: 'Good first issues that are open, unassigned and have no pull request yet.' },
+    { title: 'Understand', text: 'What the issue asks, how hard it is, and which files to read first.' },
+    { title: 'Ask', text: 'Follow-up questions, answered with the repository\'s code in view.' },
+    { title: 'Get unstuck', text: 'Three hints, from a nudge to a pointer. Never the fix itself.' },
+    { title: 'Merge', text: 'Your pull request, tracked on GitHub until it lands.' },
+];
+
 export default function Hero()
 {
     return (
-        <section className="hero">
-            <h1>Your first open-source PR, with a coach beside you whenever you need, wherever you need</h1>
-            <p className="hero-sub">FirstPR finds beginner issues that are really free to take, explains them in plain English, and hints you through without writing the code for you.</p>
-            <div className="hero-actions">
-                <a className="btn-primary" href="/api/auth/github">Sign in with GitHub</a>
-                <a href="#feed">Browse issues ↓</a>
+        <section className="hero" aria-labelledby="hero-title">
+            <div>
+                <h1 id="hero-title">Your first pull request, <span className="accent">coached.</span></h1>
+                <p className="hero-sub">
+                    FirstPR finds beginner issues nobody has claimed, explains them in plain English, and answers your
+                    questions while you work. You still write every line yourself.
+                </p>
+                <div className="hero-actions">
+                    <SignInButton size="lg" />
+                    <a className="text-link" href="#feed">Browse issues first <ArrowDown size={16} aria-hidden="true" /></a>
+                </div>
+                <p className="hero-note"><Lock size={14} aria-hidden="true" /> Free. FirstPR only reads your public GitHub profile.</p>
             </div>
-
-            <ol className="hero-steps">
-                <li>🔎 Find: fresh good-first-issues that nobody has claimed</li>
-                <li>🧭 Understand: a plain-English breakdown plus the files likely involved</li>
-                <li>🎉 Merge: hints when you're stuck, and your PR tracked until it's merged</li>
+            <ol className="trail" aria-label="How it works">
+                {STOPS.map((s, i) => (
+                    <li key={s.title} className="trail-stop">
+                        <span className="trail-marker" aria-hidden="true">{i + 1}</span>
+                        <div>
+                            <h3>{s.title}</h3>
+                            <p>{s.text}</p>
+                        </div>
+                    </li>
+                ))}
             </ol>
         </section>
     );

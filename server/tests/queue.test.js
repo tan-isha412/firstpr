@@ -1,0 +1,105 @@
+// The Day 15 indexing queue: who gets claimed first, leases, retries with backoff, refresh checks.
+const { useDatabase, github } = require('./helpers');
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { RepoIndex } = require('../models/RepoIndex');
+const { claim, claimNextJob, processJob, checkForUpdates } = require('../worker');
+
+useDatabase();
+beforeEach(async () => { await RepoIndex.deleteMany({}); });
+
+const ago = (min) => new Date(Date.now() - min * 60000);
+const later = (min) => new Date(Date.now() + min * 60000);
+
+test('claim order: users first (oldest first, abandoned jobs included), then pre-index; never live or future jobs', async () =>
+{
+    await RepoIndex.create([
+        { repo: 'a/user-old', status: 'queued', queuedAt: ago(3), source: 'user' },
+        { repo: 'a/preindex', status: 'queued', queuedAt: ago(10), source: 'preindex' },
+        { repo: 'a/user-new', status: 'queued', queuedAt: ago(1), source: 'user' },
+        { repo: 'a/abandoned', status: 'indexing', queuedAt: ago(5), lockedUntil: ago(1), source: 'user', attempts: 1 },
+        { repo: 'a/live', status: 'indexing', queuedAt: ago(20), lockedUntil: later(10), source: 'user' },
+        { repo: 'a/retry-later', status: 'queued', queuedAt: later(4), source: 'user' },
+        { repo: 'a/done', status: 'ready', queuedAt: ago(30) },
+    ]);
+    const order = [];
+    for (let job = await claimNextJob(); job; job = await claimNextJob()) order.push(job.repo);
+    assert.deepEqual(order, ['a/abandoned', 'a/user-old', 'a/user-new', 'a/preindex']);
+    const abandoned = await RepoIndex.findOne({ repo: 'a/abandoned' });
+    assert.equal(abandoned.attempts, 2);
+    assert.ok(abandoned.lockedUntil > later(14));
+});
+
+test('ten workers racing for one job: exactly one gets it', async () =>
+{
+    await RepoIndex.create({ repo: 'a/one', status: 'queued', queuedAt: ago(1) });
+    const results = await Promise.all(Array.from({ length: 10 }, () => claim({})));
+    assert.equal(results.filter(Boolean).length, 1);
+});
+
+test('a finished job is ready, with its counters reset', async () =>
+{
+    await RepoIndex.create({ repo: 'a/ok', status: 'queued', queuedAt: ago(1) });
+    const job = await claimNextJob();
+    await processJob(job, async () => ({ commitSha: 'abc', fileCount: 3, chunkCount: 7 }));
+    const doc = await RepoIndex.findOne({ repo: 'a/ok' });
+    assert.equal(doc.status, 'ready');
+    assert.equal(doc.commitSha, 'abc');
+    assert.equal(doc.chunkCount, 7);
+    assert.equal(doc.attempts, 0);
+    assert.equal(doc.lockedUntil, null);
+});
+
+test('a temporary failure goes back in the queue with backoff; the 3rd failure gives up', async () =>
+{
+    await RepoIndex.create({ repo: 'a/flaky', status: 'queued', queuedAt: ago(1) });
+    const fail = async () => { throw new Error('GitHub hiccup'); };
+
+    await processJob(await claimNextJob(), fail);                       // attempt 1 → retry in 2 min
+    let doc = await RepoIndex.findOne({ repo: 'a/flaky' });
+    assert.equal(doc.status, 'queued');
+    const waitMin = (doc.queuedAt - Date.now()) / 60000;
+    assert.ok(waitMin > 1.9 && waitMin <= 2, `waited ${waitMin} min`);
+    assert.equal(await claimNextJob(), null);                            // not due yet
+
+    await RepoIndex.updateOne({ repo: 'a/flaky' }, { queuedAt: ago(0.1) });
+    await processJob(await claimNextJob(), fail);                       // attempt 2 → retry in 4 min
+    doc = await RepoIndex.findOne({ repo: 'a/flaky' });
+    assert.ok((doc.queuedAt - Date.now()) / 60000 > 3.9);
+
+    await RepoIndex.updateOne({ repo: 'a/flaky' }, { queuedAt: ago(0.1) });
+    await processJob(await claimNextJob(), fail);                       // attempt 3 → failed
+    doc = await RepoIndex.findOne({ repo: 'a/flaky' });
+    assert.equal(doc.status, 'failed');
+    assert.equal(doc.error, 'GitHub hiccup');
+});
+
+test('a job that can never succeed fails on the first try', async () =>
+{
+    await RepoIndex.create({ repo: 'a/huge', status: 'queued', queuedAt: ago(1) });
+    await processJob(await claimNextJob(), async () => { throw Object.assign(new Error('Repository is too large to index'), { retryable: false }); });
+    const doc = await RepoIndex.findOne({ repo: 'a/huge' });
+    assert.equal(doc.status, 'failed');
+    assert.equal(doc.attempts, 1);
+});
+
+test('refresh check: a new commit re-queues the repo, the same commit only updates the check time', async () =>
+{
+    github.trees.set('a/changed', { sha: 'new-sha', files: {} });
+    github.trees.set('a/same', { sha: 'same-sha', files: {} });
+    await RepoIndex.create([
+        { repo: 'a/changed', status: 'ready', commitSha: 'old-sha', chunkCount: 5, lastCheckedAt: ago(60 * 25) },
+        { repo: 'a/same', status: 'ready', commitSha: 'same-sha', chunkCount: 5 },
+        { repo: 'a/recent', status: 'ready', commitSha: 'x', lastCheckedAt: ago(5) },
+    ]);
+    await checkForUpdates();
+    const changed = await RepoIndex.findOne({ repo: 'a/changed' });
+    assert.equal(changed.status, 'queued');
+    assert.equal(changed.source, 'refresh');
+    assert.equal(changed.chunkCount, 5);                                  // old chunks keep serving meanwhile
+    const same = await RepoIndex.findOne({ repo: 'a/same' });
+    assert.equal(same.status, 'ready');
+    assert.ok(same.lastCheckedAt > ago(1));
+    const recent = await RepoIndex.findOne({ repo: 'a/recent' });
+    assert.ok(recent.lastCheckedAt < ago(4));                             // not checked again so soon
+});

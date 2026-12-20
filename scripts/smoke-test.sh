@@ -53,6 +53,16 @@ check GET  "/api/issues/feed?language=cobol"  400
 check GET  "/api/issues/feed?page=11"         400
 check PATCH /api/auth/me        401 '{}'
 check POST /api/contributions   401 '{}'
+check POST /api/contributions/000000000000000000000000/chat 401 '{"message":"hi"}'
+check GET  "/api/repos/status?repo=a/b"      401
+
+# Day 21: security headers on every response, and a form post is refused before anything runs
+headers=$(curl -s -D - -o /dev/null "$BASE_URL/health") || true
+for h in "x-content-type-options: nosniff" "content-security-policy:" "x-request-id:"; do
+  if echo "$headers" | grep -qi "^$h"; then echo "✅ header $h"; else echo "❌ missing header $h"; FAILED=$((FAILED + 1)); fi
+done
+form=$(curl -s -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/api/contributions" -d "url=x") || true
+if [ "$form" = "415" ]; then echo "✅ form POST → 415"; else echo "❌ form POST → $form, expected 415"; FAILED=$((FAILED + 1)); fi
 
 echo ""
 if [ "$FAILED" -gt 0 ]; then

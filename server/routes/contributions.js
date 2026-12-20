@@ -1,13 +1,24 @@
 const express=require('express');
 const router=express.Router();
-const requireLogin=require('../middleware/requireAuth.js')
-const {rateLimiter}=require('../middleware/rateLimiter.js');
-router.use(requireLogin);
+const requireLogin=require('../middleware/requireAuth.js');
+const { aiLimiter } = require('../middleware/security.js');
+const { validate, schemas } = require('../middleware/validate.js');
 const {getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution, syncContributions, getRelevantFiles}=require('../controllers/contributionController.js');
-router.route('/').get(getContributions).post(createContribution);
+const { askAboutIssue, clearChat } = require('../controllers/chatController.js');
+const id = validate({ params: schemas.idParam });
+
+router.use(requireLogin);
+router.route('/')
+    .get(validate({ query: schemas.listContributions }), getContributions)
+    .post(validate({ body: schemas.saveIssue }), createContribution);
 router.post('/sync',syncContributions);
-router.route('/:id').patch(updateContribution).delete(deleteContribution).get(fetchContribution);
-router.post('/:id/hint',rateLimiter,getHint)
-router.post('/:id/sync',syncContribution);
-router.get('/:id/files',getRelevantFiles);
+router.route('/:id')
+    .get(id, fetchContribution)
+    .patch(id, validate({ body: schemas.updateStatus }), updateContribution)
+    .delete(id, deleteContribution);
+router.post('/:id/hint', id, aiLimiter, getHint);
+router.post('/:id/sync', id, syncContribution);
+router.get('/:id/files', id, getRelevantFiles);
+router.post('/:id/chat', id, aiLimiter, validate({ body: schemas.chat }), askAboutIssue);   // Day 17: streams the answer
+router.delete('/:id/chat', id, clearChat);
 module.exports=router;

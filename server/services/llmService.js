@@ -3,6 +3,7 @@ const { z } = require('zod');
 const {checkCitations}=require('../utils/citations');
 const { SYSTEM_PROMPT, buildUserPrompt } = require('../prompts/explainIssue');
 const {HINT_SYSTEM_PROMPT, buildHintPrompt}=require('../prompts/hint');
+const { CHAT_SYSTEM_PROMPT } = require('../prompts/chat');
 const httpError = require('../utils/httpError');
 const LLM_TIMEOUT_MS=20000;
 const RETRYABLE_STATUSES = [429, 500, 503, 504];
@@ -171,4 +172,21 @@ async function callGemini(request)
     config: {...request.config, abortSignal: signal},
   }));
 }
-module.exports = { explainIssue, IssueExplanationSchema ,generateHint ,HintSchema, getClient, withRetry};
+// Day 17: stream a chat answer piece by piece. Yields text as Gemini produces it.
+// signal: aborts the stream (the browser left, Stop was pressed, or the time limit passed).
+// withRetry only covers STARTING the stream (429/5xx before any text). Once text has been sent
+// to the browser we can't take it back, so a failure mid-stream is not retried.
+async function* streamChat({ contents, signal })
+{
+  const stream = await withRetry(() => getClient().models.generateContentStream({
+    model: process.env.GEMINI_MODEL,
+    contents,
+    config: { systemInstruction: CHAT_SYSTEM_PROMPT, maxOutputTokens: 1024, abortSignal: signal },
+  }));
+  for await (const chunk of stream)
+  {
+    const text = chunk.text;
+    if (text) yield text;
+  }
+}
+module.exports = { explainIssue, IssueExplanationSchema ,generateHint ,HintSchema, getClient, withRetry, streamChat};
