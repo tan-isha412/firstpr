@@ -1,0 +1,193 @@
+// Shared setup for the backend tests (Day 18). Require this FIRST in every test file.
+//
+// - A real MongoDB (the local service, or the mongo container in CI) with a throwaway database per
+//   test file, dropped at the end. Set MONGO_URI_TEST to point somewhere else.
+// - A test-only JWT secret, so tests can sign their own login cookie (no GitHub login needed,
+//   and no "test login" back door in the app).
+// - Fake Gemini and fake GitHub: no network calls, no quota, no cost, same result every run.
+const crypto = require('node:crypto');
+const { before, after } = require('node:test');
+
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'test-only-secret-that-is-at-least-32-characters';
+process.env.GEMINI_API_KEY = 'fake-key-for-tests';
+process.env.GEMINI_MODEL = 'fake-model';
+process.env.GITHUB_API_TOKEN = '';
+process.env.AI_RATE_LIMIT ??= '1000';           // the 15-minute AI limiter has its own test
+process.env.SEARCH_MODE ??= 'vector';
+const BASE = (process.env.MONGO_URI_TEST || 'mongodb://127.0.0.1:27017').replace(/\/$/, '');
+process.env.MONGO_URI = `${BASE}/firstpr_test_${process.pid}_${crypto.randomBytes(3).toString('hex')}`;
+
+const mongoose = require('mongoose');
+const llm = require('../services/llmService');
+const User = require('../models/User');
+const { signToken } = require('../services/authService');
+const { DIMENSIONS } = require('../services/embeddingService');
+const { tokenize } = require('../services/searchService');
+
+// ---------- database ----------
+function useDatabase()
+{
+    before(async () => { await mongoose.connect(process.env.MONGO_URI); });
+    after(async () =>
+    {
+        await mongoose.connection.dropDatabase();
+        await mongoose.disconnect();
+    });
+}
+
+// ---------- users ----------
+let userCount = 0;
+async function makeUser(fields = {})
+{
+    userCount += 1;
+    return User.create({
+        githubID: `gh-${process.pid}-${userCount}`,
+        userName: `tester${userCount}`,
+        onBoarded: true,
+        languages: ['javascript'],
+        ...fields,
+    });
+}
+const cookieFor = (user) => `token=${signToken(user)}`;
+
+// ---------- fake Gemini ----------
+// A toy embedding: words hashed into 768 slots. Texts that share words get similar vectors,
+// so vector search behaves sensibly in tests without calling Gemini.
+function fakeVector(text)
+{
+    const v = new Array(DIMENSIONS).fill(0);
+    for (const t of tokenize(text))
+    {
+        const h = crypto.createHash('md5').update(t).digest().readUInt32LE(0);
+        v[h % DIMENSIONS] += 1;
+    }
+    if (v.every((x) => x === 0)) v[0] = 1;
+    return v;
+}
+
+const gemini = {
+    calls: { generate: 0, embed: 0, stream: 0 },
+    explanation: {
+        summary: 'The search box ignores capital letters in a way users do not expect.',
+        difficulty: 'easy',
+        difficultyReason: 'One small change in one place.',
+        skillsNeeded: ['JavaScript'],
+        firstSteps: ['Read the issue thread.', 'Run the tests with npm test.', 'Look at src/search.js to see how the query is compared.'],
+        mentionedFiles: [],
+        questionsToAskMaintainer: ['Should the search keep accents?'],
+        warnings: [],
+        filesToLookAt: [{ path: 'src/search.js', reason: 'The query is compared here.' }, { path: 'src/invented.js', reason: 'Made up.' }],
+    },
+    hint: { hint: 'Look at where the query and the titles are compared.', encouragement: 'You will learn how search works.' },
+    chatPieces: ['Start by reading ', '`src/search.js`', ', where the query is compared.'],
+    failNext: null,                       // an Error to throw on the next call of any kind
+    reset()
+    {
+        this.calls = { generate: 0, embed: 0, stream: 0 };
+        this.chatPieces = ['Start by reading ', '`src/search.js`', ', where the query is compared.'];
+        this.failNext = null;
+    },
+};
+function takeFailure()
+{
+    const err = gemini.failNext;
+    gemini.failNext = null;
+    if (err) throw err;
+}
+const models = llm.getClient().models;
+models.generateContent = async ({ config }) =>
+{
+    gemini.calls.generate += 1;
+    takeFailure();
+    const isHint = config.systemInstruction.includes('hint ladder');
+    return { text: JSON.stringify(isHint ? gemini.hint : gemini.explanation) };
+};
+models.embedContent = async ({ contents }) =>
+{
+    gemini.calls.embed += 1;
+    takeFailure();
+    return { embeddings: contents.map((t) => ({ values: fakeVector(t) })) };
+};
+models.generateContentStream = async ({ config }) =>
+{
+    gemini.calls.stream += 1;
+    takeFailure();
+    const pieces = [...gemini.chatPieces];
+    return (async function* stream()
+    {
+        for (const text of pieces)
+        {
+            if (config.abortSignal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+            await new Promise((r) => setTimeout(r, 5));
+            yield { text };
+        }
+    })();
+};
+
+// ---------- fake GitHub (replaces global fetch) ----------
+const github = {
+    issues: new Map(),       // 'owner/repo#1' → issue JSON as GitHub sends it
+    timelines: new Map(),    // 'owner/repo#1' → timeline events
+    trees: new Map(),        // 'owner/repo'   → { sha, files: { path: text } }
+    calls: 0,
+    addIssue({ repo = 'acme/widgets', number = 1, title = 'Search ignores capital letters', body = 'Searching "Apple" does not find "apple".', id, pullRequest = false } = {})
+    {
+        const data = {
+            id: id ?? Number(`${number}${repo.length}${this.issues.size + 1}`),
+            number, title, body, state: 'open',
+            labels: [{ name: 'good first issue' }], assignees: [],
+            html_url: `https://github.com/${repo}/issues/${number}`,
+            ...(pullRequest ? { pull_request: {} } : {}),
+        };
+        this.issues.set(`${repo.toLowerCase()}#${number}`, data);
+        return data;
+    },
+};
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+globalThis.fetch = async (input) =>
+{
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    github.calls += 1;
+    let m;
+    if (url.hostname === 'api.github.com')
+    {
+        if ((m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/timeline$/)))
+            return json(github.timelines.get(`${m[1].toLowerCase()}#${m[2]}`) ?? []);
+        if ((m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/)))
+        {
+            const issue = github.issues.get(`${m[1].toLowerCase()}#${m[2]}`);
+            return issue ? json(issue) : json({ message: 'Not Found' }, 404);
+        }
+        if ((m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/git\/trees\/HEAD$/)))
+        {
+            const tree = github.trees.get(m[1].toLowerCase());
+            if (!tree) return json({ message: 'Not Found' }, 404);
+            return json({ sha: tree.sha, tree: Object.entries(tree.files).map(([path, text]) => ({ path, type: 'blob', size: text.length })) });
+        }
+        if ((m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/commits$/)))
+        {
+            const tree = github.trees.get(m[1].toLowerCase());
+            return tree ? json([{ sha: tree.sha }]) : json({ message: 'Not Found' }, 404);
+        }
+        if (url.pathname === '/search/issues')
+            return json({ total_count: 0, items: [] });
+    }
+    if (url.hostname === 'raw.githubusercontent.com' && (m = url.pathname.match(/^\/([^/]+\/[^/]+)\/HEAD\/(.+)$/)))
+    {
+        const text = github.trees.get(m[1].toLowerCase())?.files[decodeURIComponent(m[2])];
+        return text === undefined ? new Response('404', { status: 404 }) : new Response(text);
+    }
+    return json({ message: `fake GitHub has no route for ${url.pathname}` }, 404);
+};
+
+// Reads a text/event-stream body into a list of events.
+function parseSse(text)
+{
+    return text.split('\n\n')
+        .map((frame) => frame.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).join(''))
+        .filter(Boolean)
+        .map((data) => JSON.parse(data));
+}
+
+module.exports = { useDatabase, makeUser, cookieFor, gemini, github, fakeVector, parseSse };

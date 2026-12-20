@@ -5,7 +5,7 @@ const {findLinkedPR,fetchIssue}=require('../services/githubService');
 const httpError=require('../utils/httpError');
 const {RepoIndex}=require('../models/RepoIndex');
 const {findRelevantFiles}=require('../services/indexService');
-const { chargeAi } = require('../services/quotaService');
+const { chargeAi, refundAi } = require('../services/quotaService');
 const MAX_SAVED=50;
 async function fetchContribution(req,res,next)
 {
@@ -107,12 +107,17 @@ async function getHint(req,res,next)
         throw httpError(400, 'No more hints. Time to ask the maintainer!')
     const level = contri.hintLevel + 1;
     await chargeAi(req.user._id);
-    const result = await generateHint({
-        issue: contri.issue,
-        level,
-        previousHints: contri.hints,
-        skillLevel: req.user.skillLevel,
-    });
+    let result;
+    try
+    {
+        result = await generateHint({
+            issue: contri.issue,
+            level,
+            previousHints: contri.hints,
+            skillLevel: req.user.skillLevel,
+        });
+    }
+    catch (err) { await refundAi(req.user._id); throw err; }          // Day 21: the AI failed, so this use is given back
 
     contri.hints.push({ level, text: result.hint, createdAt: new Date() });
     contri.hintLevel = level;
@@ -176,7 +181,7 @@ async function getRelevantFiles(req,res)
     if(!c) throw httpError(404,'Contribution not found');
 
     const index=await RepoIndex.findOne({ repo: c.issue.repo.toLowerCase() });
-    if(index?.status!=='ready')
+    if(!(index?.status === 'ready' || index?.chunkCount > 0))   // FIX: usable index = ready, or old chunks still there during a refresh
         throw httpError(409,'This repository has not been read yet');   
 
     // Same repo version as last time? Reuse the saved answer: 0 Gemini calls.
@@ -185,7 +190,9 @@ async function getRelevantFiles(req,res)
 
     const query=`${c.issue.title}\n\n${c.issue.body ?? ''}`.slice(0, 4000);   
     await chargeAi(req.user._id);
-    const files=await findRelevantFiles(index.repo, query);
+    let files;
+    try { files=await findRelevantFiles(index.repo, query); }
+    catch (err) { await refundAi(req.user._id); throw err; }          // Day 21: the search failed, so this use is given back
     c.relevantFiles=files;
     c.filesCommitSha=index.commitSha;
     await c.save();

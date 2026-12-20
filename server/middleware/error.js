@@ -1,6 +1,6 @@
 // Error-handling middleware: Express recognises it because it declares 4 parameters.
 // _req and _next are unused, but they must be there so that fn.length === 4.
-function errorHandler(err, _req, res, _next) {
+function errorHandler(err, req, res, _next) {
   let statusCode = 500;
   let message = 'Something went wrong';
 
@@ -26,8 +26,10 @@ function errorHandler(err, _req, res, _next) {
   }
 
   // Full details go to the server logs; the client only gets a safe message.
-  if (statusCode === 500) console.error(err);
+  if (statusCode === 500) console.error(`request ${req.id}:`, err);
+  if (err.type === 'entity.too.large') { statusCode = 413; message = 'Request body is too large'; }
 
+  if (res.headersSent) return;            // a stream (chat) already started: nothing more to send
   res.status(statusCode).json({ message });
 }
 

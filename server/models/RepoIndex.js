@@ -12,8 +12,8 @@ const repoIndexSchema= new mongoose.Schema(
         },
         status:{
             type:String,
-            enum:['indexing', 'ready', 'failed'],
-            default:'indexing'
+            enum:['queued','indexing', 'ready', 'failed'],
+            default:'queued'                                  // FIX: a new ticket starts in the queue
         },
         fileCount:
         {
@@ -34,10 +34,16 @@ const repoIndexSchema= new mongoose.Schema(
             contributing: { type: String, default: '' },
             commitSha:    { type: String },    
         },
+        queuedAt:      { type: Date },                       // when it joined the line (also: "not before" time for retries)
+        attempts:      { type: Number, default: 0 },         // how many times a worker has tried it   // FIX: was stuck inside the comment above, so Mongoose ignored it
+        lockedUntil:   { type: Date },                       // the lease: a worker is on it until this time
+        lastCheckedAt: { type: Date },                       // last time we checked GitHub for a new commit (Part 4)
+        source:        { type: String, enum: ['user', 'preindex', 'refresh'], default: 'user' },   // who asked
     },
     {
         timestamps:true
     }
 );
+repoIndexSchema.index({ status: 1, queuedAt: 1 });
 const RepoIndex=mongoose.model('repoIndex',repoIndexSchema);
 module.exports={RepoIndex};

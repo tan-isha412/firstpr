@@ -17,6 +17,19 @@ services:
       retries: 5
       start_period: 10s 
 
+  # Day 15 worker: same image as the API, different command. Takes indexing jobs from the queue.
+  worker:
+    build: ./server
+    command: ["node", "worker.js"]
+    env_file:
+      - ./server/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017/firstpr
+    stop_grace_period: 60s            # time to hand the current job back on docker stop
+    depends_on:
+        mongo:
+          condition: service_healthy
+
   mongo:
     image: mongo:8
     ports:

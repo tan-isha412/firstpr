@@ -3,7 +3,7 @@ const { findRelevantChunks, getRepoDocs, getKnownPaths } = require('../services/
 const { checkCitations } = require('../utils/citations');
 const { PROMPT_VERSION } = require('../prompts/explainIssue');
 const Issue=require('../models/Issue');
-const { chargeAi } = require('../services/quotaService');
+const { chargeAi, refundAi } = require('../services/quotaService');
 const { explainIssue: generateExplanation }=require('../services/llmService');
 const { fetchIssue,searchGoodFirstIssue,FEED_LANGUAGES }=require('../services/githubService');
 // POST /api/issues/explain   body: { "url": "https://github.com/owner/repo/issues/123" }
@@ -20,7 +20,7 @@ async function explainIssue(req,res,next)
 
         // 2. Cache check: if we already explained this issue, don't call the LLM again.
         const cached=await Issue.findOne({ githubIssueID: issue.githubIssueID });
-        const index = await RepoIndex.findOne({ repo: issue.repo.toLowerCase(), status: 'ready' });
+        const index = await RepoIndex.findOne({ repo: issue.repo.toLowerCase(), $or: [{ status: 'ready' }, { chunkCount: { $gt: 0 } }] });   // FIX: usable index = ready, or old chunks still there during a refresh
         if (cached?.explanation && !regenerate)
             return res.status(200).json(cached);                    // normal case: free
         if (regenerate)
@@ -51,7 +51,9 @@ async function explainIssue(req,res,next)
             }
         }
         // 3. Not cached: ask the LLM.
-        const raw=await generateExplanation(issue,context);
+        let raw;
+        try { raw=await generateExplanation(issue,context); }
+        catch (err) { await refundAi(req.user._id, 1); throw err; }      // Day 21: the AI failed, so this use is given back
         const knownPaths = context ? await getKnownPaths(index.repo) : new Set()
         const { explanation, report } = checkCitations(raw, knownPaths, issue)
         const grounded = context !== null && context.chunks.length > 0;
