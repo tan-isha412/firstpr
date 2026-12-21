@@ -8,6 +8,7 @@ const app = require('../app');
 const User = require('../models/User');
 const Contribution = require('../models/Contribution');
 const { RepoIndex } = require('../models/RepoIndex');
+const SiteUsage = require('../models/SiteUsage');
 const { today, DAILY_AI_LIMIT } = require('../services/quotaService');
 
 useDatabase();
@@ -256,6 +257,9 @@ describe('chat (Day 17)', () =>
         assert.deepEqual(saved.chat.map((m) => m.role), ['user', 'model']);
         assert.equal(saved.chat[1].text, gemini.chatPieces.join(''));
         assert.equal(await used(user), 1);
+        const site = await SiteUsage.findOne({ day: today() });                    // recorded before "done" was sent
+        assert.ok(site.kinds.get('chat') >= 1);
+        assert.ok(site.inputTokens >= 800);
     });
 
     test('an answer that starts a code block is cut there', async () =>

@@ -12,13 +12,22 @@ let stopping = false;                                        //set on SIGTERM so
 let currentJob = null;                                       //the job in progress, so SIGTERM can give it back
 const { getHeadSha } = require('./services/githubService');
 const CHECK_EVERY_HOURS = 24;
+const REFRESH_IF_USED_WITHIN_DAYS = 7;                       // Day 23: re-read only repos people actually open
 let lastUpdateCheck = 0;
+const SiteUsage = require('./models/SiteUsage');
+const { today } = require('./services/quotaService');
+// Day 23: embedding requests per day the worker may spend reading repos. The rest of Gemini's free
+// daily limit stays for users' searches (explain, chat, files), which need it to see the code.
+const indexDailyLimit = () => Number(process.env.EMBED_INDEX_DAILY_LIMIT) || 600;
+let pausedUntil = 0;                                         // set when the daily limit or budget is used up
 
 async function checkForUpdates()
 {
     const dueBefore = new Date(Date.now() - CHECK_EVERY_HOURS * 60 * 60 * 1000);
+    const usedSince = new Date(Date.now() - REFRESH_IF_USED_WITHIN_DAYS * 24 * 60 * 60 * 1000);
     const repos = await RepoIndex.find({
         status: 'ready',
+        lastUsedAt: { $gte: usedSince },                         // nobody opened it lately: don't spend embeddings on it
         $or: [{ lastCheckedAt: null }, { lastCheckedAt: { $lt: dueBefore } }],   // null also matches "field missing" (old repos)
     }).sort({ lastCheckedAt: 1 }).limit(10);
 
@@ -75,6 +84,15 @@ async function processJob(job, run = runIndexJob)        // job = the doc claimN
     }
     catch (err)
     {
+        if (err.quotaResetAt)                           // Day 23: Gemini's daily limit is used up: wait for the reset,
+        {                                               // without using up one of the job's 3 attempts
+            await RepoIndex.updateOne({ _id: job._id }, {
+                status: 'queued', queuedAt: err.quotaResetAt, lockedUntil: null, error: err.message, $inc: { attempts: -1 },
+            });
+            pausedUntil = err.quotaResetAt.getTime();
+            console.warn(`index paused until ${err.quotaResetAt.toISOString()}: ${err.message}. ${job.repo} waits in the queue`);
+            return;
+        }
         const retry = err.retryable !== false && job.attempts < 3;
         await RepoIndex.updateOne({ _id: job._id }, retry
             ? { status: 'queued', queuedAt: minutesFromNow(2 ** job.attempts), lockedUntil: null, error: err.message }
@@ -87,12 +105,29 @@ async function processJob(job, run = runIndexJob)        // job = the doc claimN
     }
 }
 
+// Has the worker spent today's embedding budget? Then pause until the next day (IST, like the counters).
+async function budgetUsedUp()
+{
+    const row = await SiteUsage.findOne({ day: today() }).lean();
+    const used = row?.kinds?.index ?? 0;
+    if (used < indexDailyLimit()) return false;
+    const [y, m, d] = today().split('-').map(Number);
+    pausedUntil = Date.UTC(y, m - 1, d + 1) - 5.5 * 60 * 60 * 1000;      // next midnight IST
+    console.warn(`index paused until ${new Date(pausedUntil).toISOString()}: used ${used} of ${indexDailyLimit()} read-code calls today`);
+    return true;
+}
+
 async function main()
 {
     await databaseConnect();
     console.log('worker started, waiting for jobs');
     while (!stopping)                                   //loop forever, not just until the first job
     {
+        if (Date.now() < pausedUntil || await budgetUsedUp())
+        {
+            await sleep(60000);
+            continue;
+        }
         const job = await claimNextJob();
         if (!job)
         {
@@ -131,4 +166,4 @@ if (require.main === module)
     process.on('SIGTERM', shutdown);
     main().catch((err) => { console.error('worker crashed:', err.message); process.exit(1); });   // FIX: main was never called
 }
-module.exports = { claim, claimNextJob, processJob, checkForUpdates };
+module.exports = { claim, claimNextJob, processJob, checkForUpdates, budgetUsedUp };

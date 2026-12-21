@@ -4,7 +4,7 @@ const {generateHint}=require('../services/llmService');
 const {findLinkedPR,fetchIssue}=require('../services/githubService');
 const httpError=require('../utils/httpError');
 const {RepoIndex}=require('../models/RepoIndex');
-const {findRelevantFiles}=require('../services/indexService');
+const {findRelevantFiles, markUsed}=require('../services/indexService');
 const { chargeAi, refundAi } = require('../services/quotaService');
 const MAX_SAVED=50;
 async function fetchContribution(req,res,next)
@@ -183,6 +183,7 @@ async function getRelevantFiles(req,res)
     const index=await RepoIndex.findOne({ repo: c.issue.repo.toLowerCase() });
     if(!(index?.status === 'ready' || index?.chunkCount > 0))   // FIX: usable index = ready, or old chunks still there during a refresh
         throw httpError(409,'This repository has not been read yet');   
+    await markUsed(index);
 
     // Same repo version as last time? Reuse the saved answer: 0 Gemini calls.
     if(c.filesCommitSha===index.commitSha && c.relevantFiles.length>0)

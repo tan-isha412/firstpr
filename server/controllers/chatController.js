@@ -3,7 +3,7 @@ const Contribution = require('../models/Contribution');
 const httpError = require('../utils/httpError');
 const { chargeAi, refundAi } = require('../services/quotaService');
 const { streamChat } = require('../services/llmService');
-const { findUsableIndex, findRelevantChunks, getRepoDocs, getKnownPaths } = require('../services/indexService');
+const { findUsableIndex, findRelevantChunks, getRepoDocs, getKnownPaths, markUsed } = require('../services/indexService');
 const { buildChatContents } = require('../prompts/chat');
 const { findUnverifiedPaths } = require('../utils/citations');
 
@@ -31,6 +31,7 @@ async function askAboutIssue(req, res)
     let context = null;
     let knownPaths = new Set();
     const index = await findUsableIndex(c.issue.repo);
+    await markUsed(index);
     if (index)
     {
         try

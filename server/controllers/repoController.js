@@ -1,6 +1,7 @@
 const {RepoIndex}=require('../models/RepoIndex');
 const httpError=require('../utils/httpError');
 const { chargeAi } = require('../services/quotaService');
+const { markUsed } = require('../services/indexService');
 async function startIndex(req,res,next)
 {
     const {repo}=req.body;
@@ -8,12 +9,15 @@ async function startIndex(req,res,next)
         throw httpError(400, 'repo must look like owner/name');
     const existing = await RepoIndex.findOne({ repo: repo.toLowerCase() });
     if (existing?.status === 'ready' || existing?.chunkCount > 0)   // FIX: already has a usable index (even while it refreshes) → free
+    {
+        await markUsed(existing);
         return res.status(200).json(existing);
+    }
     if (existing?.status === 'queued' && existing.source !== 'user')      // NEW: a user wants a pre-index ticket now → move it into the users' line, free
     {
         const moved = await RepoIndex.findOneAndUpdate(
             { _id: existing._id, status: 'queued' },                       // only if the worker hasn't started it meanwhile
-            { source: 'user', queuedAt: new Date() },                      // joins the back of the users' line
+            { source: 'user', queuedAt: new Date(), lastUsedAt: new Date() },   // joins the back of the users' line
             { returnDocument: 'after' }
         );
         return res.status(202).json(moved ?? existing);
@@ -23,7 +27,7 @@ async function startIndex(req,res,next)
     await chargeAi(req.user._id,5);
     const ticket = await RepoIndex.findOneAndUpdate(
         { repo: repo.toLowerCase() },
-        { status: 'queued', queuedAt: new Date(), attempts: 0, error: null, lockedUntil: null, source: 'user' },
+        { status: 'queued', queuedAt: new Date(), attempts: 0, error: null, lockedUntil: null, source: 'user', lastUsedAt: new Date() },
         { upsert: true, returnDocument: 'after' }
     );
     return res.status(202).json(ticket);

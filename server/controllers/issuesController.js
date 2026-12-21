@@ -1,5 +1,5 @@
 const { RepoIndex } = require('../models/RepoIndex');
-const { findRelevantChunks, getRepoDocs, getKnownPaths } = require('../services/indexService');
+const { findRelevantChunks, getRepoDocs, getKnownPaths, markUsed } = require('../services/indexService');
 const { checkCitations } = require('../utils/citations');
 const { PROMPT_VERSION } = require('../prompts/explainIssue');
 const Issue=require('../models/Issue');
@@ -33,6 +33,7 @@ async function explainIssue(req,res,next)
         }
         await chargeAi(req.user._id,1);
         let context=null;
+        await markUsed(index);
         if (index)
         {
             try

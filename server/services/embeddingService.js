@@ -1,5 +1,6 @@
 const { getClient, withRetry } = require('./llmService');
 const httpError = require('../utils/httpError');
+const { recordUsage } = require('./usageService');
 const EMBED_MODEL = 'gemini-embedding-001';
 const DIMENSIONS = 768;
 const BATCH_SIZE = 50;            // at most 50 texts per request
@@ -52,6 +53,7 @@ async function embedTexts(text,taskType)
             config: { taskType, outputDimensionality: DIMENSIONS, abortSignal: signal },
         }), { waitForQuota: background });
         vectors.push(...res.embeddings.map((e) => e.values));
+        await recordUsage(background ? 'index' : 'search', null, { log: false });   // per request; no log line per batch
 
         // Pacing: spread the tokens over time so we stay under the per-minute limit.
         // A 20k-token batch on a 30k/minute limit → wait 40 s before the next one.

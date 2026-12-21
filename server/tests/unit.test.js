@@ -8,6 +8,7 @@ const { buildChatContents } = require('../prompts/chat');
 const { schemas } = require('../middleware/validate');
 const { makeBatches } = require('../services/embeddingService');
 const { getRepoFiles } = require('../services/githubService');
+const { withRetry } = require('../services/llmService');
 
 test('chunker: 60-line chunks that overlap by 10 lines', () =>
 {
@@ -149,4 +150,18 @@ test('repo files: a big repo is shared across folders, source before tests befor
     assert.ok(paths.includes('server/src/middleware/apiKeyAuth.ts'), 'a small folder after two big ones still gets read');
     assert.ok(!paths.some((p) => p.includes('/test')), 'tests only once the source is in');
     assert.ok(!paths.includes('docs/a.md'));
+});
+
+test("a used-up DAILY limit is reported at once with its reset time, not retried", async () =>
+{
+    let calls = 0;
+    const err = await withRetry(async () =>
+    {
+        calls += 1;
+        throw Object.assign(new Error('{"error":{"code":429,"details":[{"retryDelay":"84258s"}]}}'), { status: 429 });
+    }, { waitForQuota: true }).catch((e) => e);
+    assert.equal(calls, 1);
+    assert.equal(err.statusCode, 503);
+    const hours = (err.quotaResetAt - Date.now()) / 3600e3;
+    assert.ok(hours > 23.3 && hours < 23.5, `reset in ${hours} h`);
 });

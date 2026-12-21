@@ -38,6 +38,7 @@ const repoIndexSchema= new mongoose.Schema(
         attempts:      { type: Number, default: 0 },         // how many times a worker has tried it   // FIX: was stuck inside the comment above, so Mongoose ignored it
         lockedUntil:   { type: Date },                       // the lease: a worker is on it until this time
         lastCheckedAt: { type: Date },                       // last time we checked GitHub for a new commit (Part 4)
+        lastUsedAt:    { type: Date },                       // Day 23: last time someone used it; only repos used in 7 days are refreshed
         source:        { type: String, enum: ['user', 'preindex', 'refresh'], default: 'user' },   // who asked
     },
     {
