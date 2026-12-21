@@ -137,4 +137,4 @@ FirstPR keeps your GitHub username and avatar, your saved issues, and a daily AI
 
 ## License
 
-[MIT](LICENSE)
+FirstPR is **source-available, not open source**: you're welcome to read the code and to send pull requests (see [CONTRIBUTING.md](CONTRIBUTING.md)), but running your own copy, publishing it elsewhere, or selling it isn't allowed. See [LICENSE](LICENSE).
