@@ -11,7 +11,8 @@ export function AuthProvider({children})
     // useCallback keeps it the same function on every render, so pages can list it in useEffect deps.
     const refreshMe = useCallback(async () => {
         try {
-        const data = await apiCall('/auth/me');
+        // 8 s: until this answers, the navbar and the landing page don't know what to show
+        const data = await apiCall('/auth/me', { timeout: 8000 });
         setUser(data.user);
         setAi(data.ai);
         } catch (err) {

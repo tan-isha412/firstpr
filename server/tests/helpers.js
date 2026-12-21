@@ -13,6 +13,8 @@ process.env.JWT_SECRET = 'test-only-secret-that-is-at-least-32-characters';
 process.env.GEMINI_API_KEY = 'fake-key-for-tests';
 process.env.GEMINI_MODEL = 'fake-model';
 process.env.GITHUB_API_TOKEN = '';
+process.env.CLIENT_URL = 'http://localhost:5173';
+process.env.GITHUB_CLIENT_ID ??= 'test-client-id';
 process.env.AI_RATE_LIMIT ??= '1000';           // the 15-minute AI limiter has its own test
 process.env.SEARCH_MODE ??= 'vector';
 const BASE = (process.env.MONGO_URI_TEST || 'mongodb://127.0.0.1:27017').replace(/\/$/, '');
@@ -130,6 +132,7 @@ const github = {
     issues: new Map(),       // 'owner/repo#1' → issue JSON as GitHub sends it
     timelines: new Map(),    // 'owner/repo#1' → timeline events
     trees: new Map(),        // 'owner/repo'   → { sha, files: { path: text } }
+    profile: { id: 4242, login: 'octo-tester', avatar_url: 'https://avatars.githubusercontent.com/u/4242', email: 'octo@example.com' },
     calls: 0,
     addIssue({ repo = 'acme/widgets', number = 1, title = 'Search ignores capital letters', body = 'Searching "Apple" does not find "apple".', id, pullRequest = false } = {})
     {
@@ -150,6 +153,10 @@ globalThis.fetch = async (input) =>
     const url = new URL(typeof input === 'string' ? input : input.url);
     github.calls += 1;
     let m;
+    if (url.hostname === 'github.com' && url.pathname === '/login/oauth/access_token')
+        return json({ access_token: 'fake-oauth-token' });
+    if (url.hostname === 'api.github.com' && url.pathname === '/user')
+        return json(github.profile);
     if (url.hostname === 'api.github.com')
     {
         if ((m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/timeline$/)))

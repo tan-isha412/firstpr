@@ -9,8 +9,12 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': 'http://localhost:5000',
+      '/api': process.env.VITE_API_PROXY || 'http://localhost:5000',   // the browser tests point this at their own API
     },
+  },
+  build: {
+    // Never inline fonts as data: URLs. The CSP in vercel.json only allows fonts from the site itself.
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
   },
   plugins: [react()],
 })

@@ -1,0 +1,43 @@
+import { Link } from 'react-router-dom';
+
+const REPO = 'https://github.com/tan-isha412/firstpr';
+
+// Plain-language privacy notice. Keep it true: update it whenever what FirstPR stores or sends changes.
+export default function PrivacyPage()
+{
+    return (
+        <article className="legal" aria-labelledby="privacy-title">
+            <h1 id="privacy-title">Privacy</h1>
+            <p className="lede">FirstPR keeps as little about you as it can. This page lists all of it.</p>
+
+            <h2>What FirstPR keeps</h2>
+            <ul>
+                <li><strong>From GitHub, when you sign in:</strong> your GitHub user ID, username and avatar link. Only your public profile: FirstPR asks GitHub for no extra permissions, so it can't see your email, your private repositories, or change anything on GitHub. The sign-in token GitHub gives FirstPR is used once to read that profile and then thrown away.</li>
+                <li><strong>Your choices:</strong> the languages you picked and how much help you want.</li>
+                <li><strong>Your work:</strong> the issues you saved, their status, the hints you opened, your chat questions and answers (the last 40 per issue), and the pull request FirstPR found for you on GitHub.</li>
+                <li><strong>A daily counter</strong> of how many AI uses you have left.</li>
+            </ul>
+            <p>Explanations of issues and the index of a repository's code are about public GitHub content. They are shared by everyone who opens the same issue and contain nothing about you.</p>
+
+            <h2>Who else is involved</h2>
+            <ul>
+                <li><strong>Google (Gemini API)</strong> writes explanations, hints and chat answers. It receives the issue's text, your chat questions, and parts of the repository's public code. It does not receive your name or GitHub account. Please don't put passwords, keys or personal details in your questions.</li>
+                <li><strong>GitHub</strong>, where FirstPR reads public issues, code and pull requests.</li>
+                <li><strong>Hosting:</strong> the website runs on Vercel, the server on Amazon Web Services in Mumbai, and the database on MongoDB Atlas.</li>
+            </ul>
+            <p>FirstPR has no ads and no analytics or tracking scripts, and it never sells or shares your data.</p>
+
+            <h2>Cookies and logs</h2>
+            <p>One cookie keeps you signed in for 7 days, and a second one lasts 10 minutes while you sign in with GitHub. There are no other cookies.</p>
+            <p>The server logs each request (the page, the time, your user ID and your IP address) to catch errors and abuse. Logs are deleted after 30 days.</p>
+
+            <h2>Deleting your data</h2>
+            <p>Go to <Link to="/my">My issues</Link> and choose <strong>Delete my account</strong> at the bottom. Your account, saved issues, hints and chats are removed right away. Only today's count of AI uses is kept until midnight (India time), so that deleting can't reset the daily limit.</p>
+            <p>To also remove FirstPR from your GitHub account, open GitHub's <a href="https://github.com/settings/applications" target="_blank" rel="noreferrer">Settings → Applications</a> and revoke it.</p>
+
+            <h2>Questions</h2>
+            <p>FirstPR is a student project. <a href={`${REPO}/issues/new`} target="_blank" rel="noreferrer">Open an issue on GitHub</a> for any question about your data.</p>
+            <p className="meta">Last updated 20 December 2026.</p>
+        </article>
+    );
+}

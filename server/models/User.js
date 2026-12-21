@@ -13,13 +13,6 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
-    email: {
-      type: String,
-      trim: true,
-      lowercase: true,
-      unique: true,
-      sparse:true
-    },
     skillLevel: {
       type: String,
       enum: ['Beginner', 'Intermediate', 'Advanced'],

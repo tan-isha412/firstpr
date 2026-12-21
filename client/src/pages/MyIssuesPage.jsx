@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { GitPullRequest, RefreshCw, Trash2 } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
@@ -49,7 +49,10 @@ function TaskCard({ c, onStatus, onRemove, onCheck, checking })
 // /my: the logged-in user's saved issues, as a board from saved to merged
 export default function MyIssuesPage()
 {
-    const { user, loading } = useAuth();
+    const { user, loading, setUser } = useAuth();
+    const navigate = useNavigate();
+    const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState('');
     const userId = user?._id;          // not `user`: refreshMe() makes a new object after every AI use
     const [items, setItems] = useState([]);
     const [status, setStatus] = useState('loading');   // 'loading' | 'ready' | 'error'
@@ -92,6 +95,24 @@ export default function MyIssuesPage()
         catch (err)
         {
             setError(err.message);
+        }
+    }
+
+    async function deleteAccount()
+    {
+        if (!window.confirm('Delete your FirstPR account? Your saved issues, hints and chats are removed for good. This cannot be undone.')) return;
+        setDeleting(true);
+        setDeleteError('');
+        try
+        {
+            await apiCall('/auth/me', { method: 'DELETE' });
+            setUser(null);
+            navigate('/', { replace: true });
+        }
+        catch (err)
+        {
+            setDeleteError(err.message);
+            setDeleting(false);
         }
     }
 
@@ -174,10 +195,24 @@ export default function MyIssuesPage()
 
             <section className="settings" aria-labelledby="prefs-title">
                 <div>
-                    <h2 id="prefs-title" style={{ fontSize: 'var(--t-lg)' }}>Preferences</h2>
+                    <h2 id="prefs-title" className="settings-title">Preferences</h2>
                     <p>What your feed shows first, and how much detail the coach gives you.</p>
                 </div>
                 <Preferences />
+            </section>
+
+            <section className="settings" aria-labelledby="data-title">
+                <div>
+                    <h2 id="data-title" className="settings-title">Your data</h2>
+                    <p>Everything FirstPR keeps about you is listed on the <Link className="text-link" to="/privacy">privacy page</Link>.</p>
+                </div>
+                <div className="danger-zone">
+                    <p>Deleting your account removes your saved issues, hints and chats right away. You can sign in again later and start fresh.</p>
+                    <button className="btn btn-secondary btn-danger" onClick={deleteAccount} disabled={deleting}>
+                        {deleting ? 'Deleting…' : 'Delete my account'}
+                    </button>
+                    {deleteError && <p className="error-text" role="alert">{deleteError}</p>}
+                </div>
             </section>
         </>
     );

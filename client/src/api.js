@@ -1,8 +1,17 @@
-export async function apiCall(path, options = {})
+// Reads give up after 20 s, so a slow or stopped API shows an error instead of an empty page.
+// Writes (explain, hints, saving) have no limit here: the server has its own AI timeouts.
+const READ_TIMEOUT_MS = 20000;
+
+export async function apiCall(path, { timeout, ...options } = {})
 {
+    const isRead = !options.method || options.method === 'GET';
+    const limit = timeout ?? (isRead ? READ_TIMEOUT_MS : null);
+    const signals = [options.signal, limit && AbortSignal.timeout(limit)].filter(Boolean);
     try
     {
-        const res=await fetch("/api"+path,{ credentials: 'include', ...options, headers: { 'Content-Type': 'application/json', ...options.headers } });
+        const res=await fetch("/api"+path,{ credentials: 'include', ...options,
+            signal: signals.length > 1 ? AbortSignal.any(signals) : signals[0],
+            headers: { 'Content-Type': 'application/json', ...options.headers } });
         if(!res.ok)
         {
             const body = await res.json().catch(() => ({}));   // the error body might not be JSON
@@ -19,7 +28,8 @@ export async function apiCall(path, options = {})
         // A cancelled request, or an HTTP error made above: pass it on untouched.
         if (err.name === 'AbortError' || err.status)
             throw err;
-        // Otherwise fetch couldn't reach the server: make a NEW error (the browser's may be read-only).
+        // Otherwise fetch couldn't reach the server, or it took too long (TimeoutError):
+        // make a NEW error (the browser's may be read-only).
         const e = new Error("Can't reach FirstPR right now. Check your connection and try again.");
         e.status = 0;
         throw e;

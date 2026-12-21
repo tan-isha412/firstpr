@@ -8,7 +8,8 @@ function getGithubLoginUrl(state)
 
     const id=process.env.GITHUB_CLIENT_ID;
     const uri=process.env.GITHUB_CALLBACK_URL; 
-    const params=new URLSearchParams({client_id:id,redirect_uri:uri,scope:'read:user user:email',state:state});
+    // No scope: GitHub then shares only the public profile (id, login, avatar). FirstPR needs nothing else.
+    const params=new URLSearchParams({client_id:id,redirect_uri:uri,state:state});
     const url=`https://github.com/login/oauth/authorize?${params}`; 
     return url;
 }
@@ -54,7 +55,6 @@ async function getGithubUser(accessToken)
         githubID:String(data.id),
         userName:data.login,
         avatarUrl:data.avatar_url,
-        email:data.email,            // null if the user keeps their email private
     };
 }
 

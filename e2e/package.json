@@ -1,0 +1,13 @@
+{
+  "name": "firstpr-e2e",
+  "private": true,
+  "description": "Browser tests for FirstPR: the real client and API, with fake Gemini and fake GitHub.",
+  "scripts": {
+    "test": "playwright test --project=e2e",
+    "screenshots": "playwright test --project=shots",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

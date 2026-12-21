@@ -8,12 +8,13 @@ import FeedPage from './pages/FeedPage';
 import CoachPage from './pages/CoachPage';
 import MyIssuesPage from './pages/MyIssuesPage';
 import NotFoundPage from './pages/NotFoundPage';
+import PrivacyPage from './pages/PrivacyPage';
 function OnboardingGate({ children })
 {
     const { user, loading } = useAuth();      // who is this?
     const { pathname } = useLocation();       // which page are they on?
 
-    if (!loading && user && !user.onBoarded && pathname !== '/welcome')
+    if (!loading && user && !user.onBoarded && pathname !== '/welcome' && pathname !== '/privacy')
         return <Navigate to="/welcome" replace />;   // not through: go to welcome
 
     return children;                                  // through: show the page they asked for
@@ -31,6 +32,7 @@ function App() {
               <Route path="/my"      element={<MyIssuesPage />} />
               <Route path="/my/:id"  element={<CoachPage />} />
               <Route path="/welcome" element={<WelcomePage />} />
+              <Route path="/privacy" element={<PrivacyPage />} />
               <Route path="*"        element={<NotFoundPage />} />
           </Routes>
       </OnboardingGate>

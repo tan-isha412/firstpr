@@ -1,0 +1,145 @@
+// The real FirstPR API for browser tests, with Gemini and GitHub replaced by fakes.
+// Started by playwright.config.js. Never point it at a real database: /__e2e/reset deletes everything.
+const path = require('path');
+const SERVER = path.join(__dirname, '..', 'server');
+const fromServer = (name) => require(path.join(SERVER, 'node_modules', name));
+
+Object.assign(process.env, {
+    NODE_ENV: 'test',
+    JWT_SECRET: 'e2e-only-secret-that-is-at-least-32-characters-long',
+    GEMINI_API_KEY: 'fake', GEMINI_MODEL: 'fake', GITHUB_API_TOKEN: '',
+    CLIENT_URL: 'http://localhost:5174', AI_RATE_LIMIT: '1000', API_RATE_LIMIT: '100000', SEARCH_MODE: 'vector',
+    MONGO_URI: process.env.E2E_MONGO_URI || 'mongodb://127.0.0.1:27017/firstpr_e2e',
+});
+const PORT = Number(process.env.E2E_API_PORT || 5099);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+// ---- fake GitHub ----
+const FEED = {
+    javascript: [
+        ['acme/storefront', 88, 'Cart badge says "1 items" instead of "1 item"', ['bug', 'good first issue'], 2],
+        ['acme/storefront', 91, 'Add a loading state to the checkout button', ['enhancement', 'good first issue'], 0],
+        ['docs-co/handbook', 12, 'Typo in the contributing guide: "recieve"', ['documentation', 'good first issue'], 1],
+    ],
+    python: [
+        ['pyfolk/clihelper', 204, 'Help text for a hidden option still shows in usage', ['bug', 'good first issue'], 4],
+        ['pyfolk/clihelper', 210, 'Document the --quiet flag in the README', ['docs', 'good first issue'], 0],
+    ],
+};
+const ALL = Object.values(FEED).flat();
+const issueId = (repo, number) => 900000 + ALL.findIndex(([r, n]) => r === repo && n === number);
+globalThis.fetch = async (input) =>
+{
+    const url = new URL(typeof input === 'string' ? input : input.url);
+    let m;
+    if (url.hostname === 'api.github.com' && url.pathname === '/search/issues')
+    {
+        const language = (url.searchParams.get('q').match(/language:(\w+)/) || [])[1];
+        const items = (FEED[language] ?? []).map(([repo, number, title, labels, comments], i) => ({
+            id: issueId(repo, number), number, title, html_url: `https://github.com/${repo}/issues/${number}`,
+            repository_url: `https://api.github.com/repos/${repo}`, labels: labels.map((name) => ({ name })), comments,
+            updated_at: new Date(Date.now() - (i + 1) * 3 * 3600e3).toISOString(),
+        }));
+        return json({ total_count: items.length, items });
+    }
+    if (url.hostname === 'api.github.com' && /\/issues\/\d+\/timeline$/.test(url.pathname)) return json([]);
+    if (url.hostname === 'api.github.com' && (m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)$/)))
+    {
+        const found = ALL.find(([r, n]) => r === m[1] && n === Number(m[2]));
+        if (!found) return json({ message: 'Not Found' }, 404);
+        const [repo, number, title, labels] = found;
+        return json({ id: issueId(repo, number), number, title, body: 'Steps to reproduce are in the first comment.', state: 'open',
+            labels: labels.map((name) => ({ name })), assignees: [], html_url: `https://github.com/${repo}/issues/${number}` });
+    }
+    return json({ message: `fake GitHub has no route for ${url.pathname}` }, 404);
+};
+
+// ---- fake Gemini ----
+const llm = require(path.join(SERVER, 'services/llmService'));
+const models = llm.getClient().models;
+const EXPLANATION = {
+    summary: 'The cart badge shows "1 items" when one product is in the cart. Choose "item" or "items" from the count, in the one place where the badge text is built.',
+    difficulty: 'easy', difficultyReason: 'One small change in one component.',
+    skillsNeeded: ['JavaScript', 'React'], firstSteps: ['Run `npm install` and `npm test`.', 'Find where the badge label is built.', 'Add a test for a cart with one product.'],
+    mentionedFiles: [], questionsToAskMaintainer: ['Should an empty cart hide the badge?'], warnings: [], filesToLookAt: [],
+};
+models.generateContent = async ({ config }) =>
+{
+    await sleep(300);
+    if (config.systemInstruction.includes('hint ladder'))
+        return { text: JSON.stringify({ hint: 'Look at where the label is built from the count. What happens when the count is exactly one?', encouragement: 'This is a one-line change. You have got it.' }) };
+    return { text: JSON.stringify(EXPLANATION) };
+};
+models.generateContentStream = async () =>
+{
+    const pieces = 'Start where the badge label is built from `count`. Run the tests first, then add one for a single product.'.match(/.{1,10}/gs);
+    return (async function* () { for (const p of pieces) { await sleep(40); yield { text: p }; } })();
+};
+models.embedContent = async ({ contents }) => ({ embeddings: contents.map(() => ({ values: Array.from({ length: 768 }, (_, i) => Math.sin(i)) })) });
+
+// ---- the app, plus one test-only route to reset the data ----
+const express = fromServer('express');
+const mongoose = fromServer('mongoose');
+const jwt = fromServer('jsonwebtoken');
+const app = require(path.join(SERVER, 'app.js'));
+const User = require(path.join(SERVER, 'models/User'));
+
+const wrapper = express();
+wrapper.post('/__e2e/reset', async (req, res) =>
+{
+    const name = mongoose.connection.name;
+    if (!/e2e|test/.test(name)) return res.status(500).json({ message: `refusing to wipe database "${name}"` });
+    await mongoose.connection.dropDatabase();
+    await Promise.all(mongoose.connection.modelNames().map((n) => mongoose.model(n).syncIndexes()));
+    const student = await User.create({ githubID: 'e2e-1', userName: 'e2e-student', onBoarded: true, languages: ['javascript', 'python'] });
+    const newbie = await User.create({ githubID: 'e2e-2', userName: 'e2e-newbie', onBoarded: false });
+    const sign = (u) => jwt.sign({ sub: String(u._id) }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    res.json({ student: sign(student), newbie: sign(newbie) });
+});
+// Richer data for the README screenshots (npm run screenshots): a board in every column and one
+// issue with a code-grounded explanation, a hint, a chat and found files.
+wrapper.post('/__e2e/demo', async (req, res) =>
+{
+    const name = mongoose.connection.name;
+    if (!/e2e|test/.test(name)) return res.status(500).json({ message: `refusing to wipe database "${name}"` });
+    await mongoose.connection.dropDatabase();
+    const db = mongoose.connection.db;
+    const now = new Date(); const ago = (h) => new Date(Date.now() - h * 3600e3);
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const u = await db.collection('users').insertOne({ githubID: 'e2e-demo', userName: 'ananya-dev', avatarUrl: '', languages: ['javascript', 'python'], skillLevel: 'Beginner', onBoarded: true, aiUsage: { day: today, count: 6 }, createdAt: now, updatedAt: now });
+    const grounded = {
+        summary: 'Searching for "Apple" finds nothing when the product is stored as "apple". The search compares the query and the product names exactly, including capital letters. The fix is to compare them in the same case, in the one function that does the matching.',
+        difficulty: 'easy', difficultyReason: 'The change is in one function, and `tests/search.test.js` already covers it.', skillsNeeded: ['JavaScript', 'String methods', 'Jest'],
+        firstSteps: ['Run `npm install` and `npm test` to see the current tests pass.', 'Read `matchesQuery` in `src/lib/search.js`; it decides whether a product matches.', 'Add a failing test for a mixed-case query in `tests/search.test.js`, then make it pass.'],
+        mentionedFiles: [], questionsToAskMaintainer: ['Should accents be ignored too, so "cafe" finds "Café"?'],
+        warnings: ['Someone asked about this issue 3 weeks ago but has not opened a pull request. Comment on the issue before you start.'],
+        filesToLookAt: [{ path: 'src/lib/search.js', reason: 'matchesQuery compares the query and the product name here.' }, { path: 'tests/search.test.js', reason: 'Where the new test goes.' }] };
+    const mk = (n, repo, title, extra = {}) => ({ _id: new mongoose.Types.ObjectId(), githubIssueID: String(70000 + n), repo, number: n, title, body: 'Steps are in the thread.', url: `https://github.com/${repo}/issues/${n}`, labels: ['good first issue'], state: 'open', createdAt: now, updatedAt: now, ...extra });
+    const issues = [
+        mk(214, 'acme/storefront', 'Product search is case-sensitive, so "Apple" finds nothing', { explanation: grounded, difficulty: 'easy', explanationMeta: { grounded: true, commitSha: 'c0ffee1a2b3c', promptVersion: 2, explainedAt: ago(20) } }),
+        mk(88, 'acme/storefront', 'Cart badge says "1 items" instead of "1 item"'),
+        mk(1203, 'pyfolk/clihelper', 'Help text for a hidden option still appears in the usage line'),
+        mk(57, 'docs-co/handbook', 'Add a page for the `jq` command'),
+        mk(342, 'timekit/timekit', 'formatDistance returns "less than a minute" for negative durations'),
+    ];
+    await db.collection('issues').insertMany(issues);
+    const c = (i, status, extra = {}) => ({ _id: new mongoose.Types.ObjectId(), user: u.insertedId, issue: issues[i]._id, status, hintLevel: 0, hints: [], chat: [], relevantFiles: [], createdAt: ago(30 + i * 20), updatedAt: ago(i), ...extra });
+    const cards = [
+        c(0, 'working', { hintLevel: 1, hints: [{ level: 1, text: 'Think about what the two strings look like just before they are compared. Could you make them look the same first?', createdAt: ago(5) }],
+            relevantFiles: [{ path: 'src/lib/search.js', startLine: 1, endLine: 60, score: 0.81 }, { path: 'tests/search.test.js', startLine: 41, endLine: 100, score: 0.74 }, { path: 'src/components/SearchBox.jsx', startLine: 1, endLine: 48, score: 0.66 }], filesCommitSha: 'c0ffee1a2b3c',
+            chat: [{ role: 'user', text: 'How do I run only the search tests?', at: ago(3) }, { role: 'model', text: 'Run `npm test -- search` from the project folder. Jest runs only the test files whose name contains "search", which here is `tests/search.test.js`.', grounded: true, at: ago(3) }] }),
+        c(1, 'saved'),
+        c(2, 'pr_opened', { pr: { url: 'https://github.com/pyfolk/clihelper/pull/2790', number: 2790, repo: 'pyfolk/clihelper', state: 'open' }, lastSyncedAt: ago(1) }),
+        c(3, 'merged', { pr: { url: 'https://github.com/docs-co/handbook/pull/150', number: 150, repo: 'docs-co/handbook', state: 'merged' } }),
+        c(4, 'saved'),
+    ];
+    await db.collection('contributions').insertMany(cards);
+    await db.collection('repoindexes').insertOne({ repo: 'acme/storefront', status: 'ready', commitSha: 'c0ffee1a2b3c', fileCount: 24, chunkCount: 61, source: 'user', attempts: 0, lastCheckedAt: now, docs: { readme: '# Storefront', contributing: '', commitSha: 'c0ffee1a2b3c' }, createdAt: now, updatedAt: now });
+    await db.collection('codechunks').insertOne({ repo: 'acme/storefront', path: 'src/lib/search.js', startLine: 1, endLine: 60, text: '// File: src/lib/search.js', embedding: Array.from({ length: 768 }, (_, i) => Math.sin(i)) });
+    res.json({ token: jwt.sign({ sub: String(u.insertedId) }, process.env.JWT_SECRET, { expiresIn: '1h' }), coachId: String(cards[0]._id) });
+});
+wrapper.use(app);
+
+mongoose.connect(process.env.MONGO_URI).then(() =>
+    wrapper.listen(PORT, () => console.log(`e2e API on ${PORT}, database ${mongoose.connection.name}`)));
