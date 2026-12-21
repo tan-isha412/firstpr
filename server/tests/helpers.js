@@ -132,6 +132,7 @@ const github = {
     issues: new Map(),       // 'owner/repo#1' → issue JSON as GitHub sends it
     timelines: new Map(),    // 'owner/repo#1' → timeline events
     trees: new Map(),        // 'owner/repo'   → { sha, files: { path: text } }
+    feed: {},                // language → search results (issues as GitHub sends them)
     profile: { id: 4242, login: 'octo-tester', avatar_url: 'https://avatars.githubusercontent.com/u/4242', email: 'octo@example.com' },
     calls: 0,
     addIssue({ repo = 'acme/widgets', number = 1, title = 'Search ignores capital letters', body = 'Searching "Apple" does not find "apple".', id, pullRequest = false } = {})
@@ -178,7 +179,11 @@ globalThis.fetch = async (input) =>
             return tree ? json([{ sha: tree.sha }]) : json({ message: 'Not Found' }, 404);
         }
         if (url.pathname === '/search/issues')
-            return json({ total_count: 0, items: [] });
+        {
+            const language = (url.searchParams.get('q').match(/language:(\w+)/) || [])[1];
+            const items = github.feed[language] ?? [];
+            return json({ total_count: items.length, items });
+        }
     }
     if (url.hostname === 'raw.githubusercontent.com' && (m = url.pathname.match(/^\/([^/]+\/[^/]+)\/HEAD\/(.+)$/)))
     {

@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { Lock, RotateCcw } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES } from '../constants';
 import IssueCard from '../components/IssueCard';
 import Hero from '../components/Hero';
+import { SignInButton } from '../components/Brand';
 
 function SkeletonRows()
 {
@@ -36,6 +37,7 @@ export default function FeedPage()
     const [loadingMore, setLoadingMore] = useState(false);
     const [reload, setReload] = useState(0);
     const [savedIds, setSavedIds] = useState(new Set());   // githubIssueIDs this user already saved
+    const [preview, setPreview] = useState(false);          // signed out: the server sends only a few issues
 
     // When the user is known, start on their first preferred language
     useEffect(() => {
@@ -57,7 +59,9 @@ export default function FeedPage()
         return () => controller.abort();
     }, [userId]);
 
+    // Waits for sign-in to be known, and loads again when it changes (signing out shows the preview).
     useEffect(() => {
+        if (loading) return;
         const controller = new AbortController();
         async function load()
         {
@@ -69,6 +73,7 @@ export default function FeedPage()
                 setIssues(data.issues);
                 setPage(1);
                 setHasMore(data.hasMore);
+                setPreview(Boolean(data.preview));
                 setStatus('ready');
             }
             catch (err)
@@ -80,7 +85,7 @@ export default function FeedPage()
         }
         load();
         return () => controller.abort();
-    }, [language, reload]);
+    }, [language, reload, loading, userId]);
 
     async function getMorePage()
     {
@@ -103,25 +108,32 @@ export default function FeedPage()
 
     const preferred = new Set(user?.languages ?? []);
     const current = LANGUAGES.find((l) => l.value === language)?.label;
-    const Title = !loading && !user ? 'h2' : 'h1';      // on the landing page the hero has the h1
+    const signedOut = !loading && !user;
+    const Title = signedOut ? 'h2' : 'h1';      // on the landing page the hero has the h1
     return (
         <>
-            {!loading && !user && <Hero />}
+            {signedOut && <Hero />}
             <section id="feed" aria-labelledby="feed-title">
                 <div className="page-head">
                     <Title id="feed-title" className="feed-title">Good first issues</Title>
                 </div>
-                <p className="page-lede">Open, unassigned, no linked pull request, active in the last 30 days.</p>
+                <p className="page-lede">
+                    {signedOut
+                        ? 'A few from today\'s feed: open, unassigned, no linked pull request.'
+                        : 'Open, unassigned, no linked pull request, active in the last 30 days.'}
+                </p>
 
-                <div className="lang-tabs" role="group" aria-label="Language">
-                    {LANGUAGES.map((l) => (
-                        <button key={l.value} type="button" className="lang-tab" aria-pressed={language === l.value}
-                                onClick={() => setLanguage(l.value)}>
-                            {l.label}
-                            {preferred.has(l.value) && <span className="pref-dot" title="One of your languages" />}
-                        </button>
-                    ))}
-                </div>
+                {user && (
+                    <div className="lang-tabs" role="group" aria-label="Language">
+                        {LANGUAGES.map((l) => (
+                            <button key={l.value} type="button" className="lang-tab" aria-pressed={language === l.value}
+                                    onClick={() => setLanguage(l.value)}>
+                                {l.label}
+                                {preferred.has(l.value) && <span className="pref-dot" title="One of your languages" />}
+                            </button>
+                        ))}
+                    </div>
+                )}
 
                 <div aria-live="polite" aria-busy={status === 'loading'}>
                     {status === 'loading' && <SkeletonRows />}
@@ -157,6 +169,15 @@ export default function FeedPage()
                     </div>
                 )}
                 {moreError && <p className="error-text load-more-error" role="alert">{moreError}</p>}
+
+                {status === 'ready' && preview && (
+                    <div className="empty feed-gate">
+                        <Lock size={20} aria-hidden="true" />
+                        <h3>See every issue, picked for your languages</h3>
+                        <p>Sign in to browse the full feed, save issues, and get plain-English explanations, hints and answers while you work.</p>
+                        <SignInButton />
+                    </div>
+                )}
             </section>
         </>
     );

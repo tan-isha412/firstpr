@@ -326,6 +326,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
   display: grid; justify-items: center; gap: var(--s3);
 }
 .empty h3 { color: var(--ink); }
+.feed-gate { margin-top: var(--s5); }
+.feed-gate > svg { color: var(--ink-2); }
 
 /* ---------- my issues ---------- */
 .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s4); align-items: start; }

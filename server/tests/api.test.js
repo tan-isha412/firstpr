@@ -21,6 +21,39 @@ github.addIssue({ repo: 'acme/widgets', number: 9, pullRequest: true });
 
 const used = async (user) => (await User.findById(user._id)).aiUsage?.count ?? 0;
 
+describe('feed', () =>
+{
+    // 'go' is used only here, so the feed cache (10 min, per language) can't mix with other tests
+    github.feed.go = Array.from({ length: 5 }, (_, i) => ({
+        id: 7000 + i, number: i + 1, title: `Go issue ${i + 1}`, html_url: `https://github.com/gopher/tools/issues/${i + 1}`,
+        repository_url: 'https://api.github.com/repos/gopher/tools', labels: [{ name: 'good first issue' }], comments: 0,
+        updated_at: new Date().toISOString(),
+    }));
+
+    test('signed out: a 3-issue preview, and no more pages', async () =>
+    {
+        const res = await request(app).get('/api/issues/feed?language=go').expect(200);
+        assert.equal(res.body.issues.length, 3);
+        assert.equal(res.body.preview, true);
+        assert.equal(res.body.hasMore, false);
+        await request(app).get('/api/issues/feed?language=go&page=2').expect(401);
+    });
+
+    test('signed in: the whole feed; a broken cookie counts as signed out', async () =>
+    {
+        const res = await request(app).get('/api/issues/feed?language=go').set('Cookie', cookieFor(await makeUser())).expect(200);
+        assert.equal(res.body.issues.length, 5);
+        assert.equal(res.body.preview, undefined);
+        const broken = await request(app).get('/api/issues/feed?language=go').set('Cookie', 'token=not-a-jwt').expect(200);
+        assert.equal(broken.body.issues.length, 3);
+    });
+
+    test('a saved issue by id needs sign-in', async () =>
+    {
+        await request(app).get(`/api/issues/${new mongoose.Types.ObjectId()}`).expect(401);
+    });
+});
+
 describe('basics', () =>
 {
     test('health check reports the database', async () =>

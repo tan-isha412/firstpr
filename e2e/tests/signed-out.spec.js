@@ -1,17 +1,25 @@
 const { test, expect } = require('./fixtures');
 
-test('the landing page explains FirstPR and shows real issues', async ({ page }) =>
+test('the landing page explains FirstPR and shows a 3-issue preview', async ({ page }) =>
 {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Your first pull request');
-    await expect(page.getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute('href', '/api/auth/github');
+    await expect(page.getByRole('link', { name: 'Sign in with GitHub' }).first()).toHaveAttribute('href', '/api/auth/github');
     await expect(page.getByText('Cart badge says "1 items"')).toBeVisible();
+    await expect(page.locator('.issue-row')).toHaveCount(3);
+    await expect(page.getByText('Sort order resets')).toHaveCount(0);                 // the 4th issue needs sign-in
     await expect(page.getByRole('link', { name: 'Sign in to save' }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Python' })).toHaveCount(0);       // no language switch
+    await expect(page.getByRole('heading', { name: 'See every issue, picked for your languages' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show more issues' })).toHaveCount(0);
 });
 
-test('switching language loads that feed', async ({ page }) =>
+test('signed in: the whole feed, and switching language loads that feed', async ({ page, signIn }) =>
 {
+    await signIn('student');
     await page.goto('/');
+    await expect(page.getByText('Sort order resets')).toBeVisible();
+    await expect(page.locator('.feed-gate')).toHaveCount(0);
     await page.getByRole('button', { name: 'Python' }).click();
     await expect(page.getByText('Document the --quiet flag')).toBeVisible();
     await expect(page.getByText('Cart badge says')).toHaveCount(0);

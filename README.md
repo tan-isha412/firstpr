@@ -4,7 +4,7 @@ An AI coach that takes beginners from a good first issue to a merged pull reques
 
 **Live:** https://firstpr-peach.vercel.app · sign in with GitHub, no permissions asked
 
-![The Coach page: an issue explained from the repository's code, your route from saved to merged, and the files likely involved](docs/screenshots/coach.png)
+![The Coach page: an issue explained from the repository's code, your route from saved to merged, and where to look first](docs/screenshots/coach.png)
 
 ## What it does
 

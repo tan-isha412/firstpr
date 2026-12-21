@@ -145,7 +145,7 @@ export default function CoachPage()
     const [newHint, setNewHint] = useState(0);                  // the level just revealed, for the animation
     const [syncing, setSyncing] = useState(false);
     const [syncError, setSyncError] = useState('');
-    // "Files likely involved"
+    // "Where to look first"
     const [repoStatus, setRepoStatus] = useState('checking');   // checking | not_indexed | queued | indexing | ready | failed
     const [repoInfo, setRepoInfo] = useState(null);             // the whole status answer (position, source, updating)
     const [files, setFiles] = useState(null);
@@ -393,11 +393,11 @@ export default function CoachPage()
                     <RouteProgress data={data} />
 
                     <section className="panel" aria-labelledby="files-title">
-                        <h2 id="files-title">Files likely involved</h2>
+                        <h2 id="files-title">Where to look first</h2>
                         {repoStatus === 'checking' && <p className="meta">Checking…</p>}
                         {(repoStatus === 'not_indexed' || repoStatus === 'failed') && (
                             <>
-                                <p>FirstPR can read this repository's code and point to the files this issue probably touches. It also makes explanations and answers more specific.</p>
+                                <p>FirstPR can read this repository's code and show you where to look first for this issue. It also makes explanations and answers more specific.</p>
                                 <button className="btn btn-secondary btn-sm" onClick={readRepo}>
                                     {repoStatus === 'failed' ? 'Try again' : 'Read the code'} <span className="cost">5 AI uses</span>
                                 </button>
@@ -434,7 +434,7 @@ export default function CoachPage()
                                         </li>
                                     ))}
                                 </ol>
-                                <p className="meta">Best matches first. A place to start reading, not a guarantee.</p>
+                                <p className="meta">The code that best matches this issue, best first. Start here; your fix may touch other files too.</p>
                             </>
                         )}
                         {filesError && <p className="error-text" role="alert">{filesError}</p>}

@@ -37,7 +37,7 @@ async function rankForQuestion(repo, queryText)
     return rankChunks(repo, queryText, queryVector);
 }
 
-// "Files likely involved": the best chunk of each file, best files first.
+// "Where to look first" on the Coach page: the best chunk of each file, best files first.
 async function findRelevantFiles(repo, queryText, limit = 5)
 {
     const ranked = await rankForQuestion(repo, queryText);
