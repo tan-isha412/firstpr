@@ -3,7 +3,9 @@ const { useDatabase, github } = require('./helpers');
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { RepoIndex } = require('../models/RepoIndex');
-const { claim, claimNextJob, processJob, checkForUpdates } = require('../worker');
+const SiteUsage = require('../models/SiteUsage');
+const { today } = require('../services/quotaService');
+const { claim, claimNextJob, processJob, checkForUpdates, budgetUsedUp } = require('../worker');
 
 useDatabase();
 beforeEach(async () => { await RepoIndex.deleteMany({}); });
@@ -87,10 +89,12 @@ test('refresh check: a new commit re-queues the repo, the same commit only updat
 {
     github.trees.set('a/changed', { sha: 'new-sha', files: {} });
     github.trees.set('a/same', { sha: 'same-sha', files: {} });
+    github.trees.set('a/unused', { sha: 'new-sha', files: {} });
     await RepoIndex.create([
-        { repo: 'a/changed', status: 'ready', commitSha: 'old-sha', chunkCount: 5, lastCheckedAt: ago(60 * 25) },
-        { repo: 'a/same', status: 'ready', commitSha: 'same-sha', chunkCount: 5 },
-        { repo: 'a/recent', status: 'ready', commitSha: 'x', lastCheckedAt: ago(5) },
+        { repo: 'a/changed', status: 'ready', commitSha: 'old-sha', chunkCount: 5, lastCheckedAt: ago(60 * 25), lastUsedAt: ago(60) },
+        { repo: 'a/same', status: 'ready', commitSha: 'same-sha', chunkCount: 5, lastUsedAt: ago(60 * 24 * 6) },
+        { repo: 'a/recent', status: 'ready', commitSha: 'x', lastCheckedAt: ago(5), lastUsedAt: ago(1) },
+        { repo: 'a/unused', status: 'ready', commitSha: 'old-sha', chunkCount: 5, lastCheckedAt: ago(60 * 25), lastUsedAt: ago(60 * 24 * 8) },
     ]);
     await checkForUpdates();
     const changed = await RepoIndex.findOne({ repo: 'a/changed' });
@@ -102,4 +106,28 @@ test('refresh check: a new commit re-queues the repo, the same commit only updat
     assert.ok(same.lastCheckedAt > ago(1));
     const recent = await RepoIndex.findOne({ repo: 'a/recent' });
     assert.ok(recent.lastCheckedAt < ago(4));                             // not checked again so soon
+    const unused = await RepoIndex.findOne({ repo: 'a/unused' });
+    assert.equal(unused.status, 'ready');                                 // nobody opened it in 7 days: not re-read
+    assert.ok(unused.lastCheckedAt < ago(60 * 24));
+});
+
+test("Gemini's daily limit used up: the job waits for the reset without losing an attempt", async () =>
+{
+    await RepoIndex.create({ repo: 'a/later', status: 'queued', queuedAt: ago(1), chunkCount: 1 });
+    const resetAt = later(60 * 23);
+    await processJob(await claimNextJob(), async () => { throw Object.assign(new Error("Gemini's daily limit for reading code is used up"), { quotaResetAt: resetAt }); });
+    const doc = await RepoIndex.findOne({ repo: 'a/later' });
+    assert.equal(doc.status, 'queued');
+    assert.equal(doc.attempts, 0);
+    assert.equal(doc.queuedAt.getTime(), resetAt.getTime());
+    assert.equal(doc.chunkCount, 1);                                      // the old index keeps working
+    assert.equal(await claimNextJob(), null);                             // not before the reset
+});
+
+test("the worker stops reading repos once it has spent today's embedding budget", async () =>
+{
+    await SiteUsage.deleteMany({});
+    assert.equal(await budgetUsedUp(), false);
+    await SiteUsage.create({ day: today(), kinds: { index: 600, search: 40 } });
+    assert.equal(await budgetUsedUp(), true);
 });

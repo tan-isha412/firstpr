@@ -17,11 +17,11 @@ export default function PrivacyPage()
                 <li><strong>Your work:</strong> the issues you saved, their status, the hints you opened, your chat questions and answers (the last 40 per issue), and the pull request FirstPR found for you on GitHub.</li>
                 <li><strong>A daily counter</strong> of how many AI uses you have left.</li>
             </ul>
-            <p>Explanations of issues and the index of a repository's code are about public GitHub content. They are shared by everyone who opens the same issue and contain nothing about you.</p>
+            <p>Explanations of issues and the index of a repository's code are about public GitHub content. They are shared by everyone who opens the same issue and contain nothing about you. FirstPR also counts how much AI the whole site uses each day (numbers only, nothing about who used it).</p>
 
             <h2>Who else is involved</h2>
             <ul>
-                <li><strong>Google (Gemini API)</strong> writes explanations, hints and chat answers. It receives the issue's text, your chat questions, and parts of the repository's public code. It does not receive your name or GitHub account. Please don't put passwords, keys or personal details in your questions.</li>
+                <li><strong>Google (Gemini API)</strong> writes explanations, hints and chat answers. It receives the issue's text, your chat questions, and parts of the repository's public code. It does not receive your name or GitHub account. FirstPR uses Gemini's free tier, and on that tier <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noreferrer">Google's terms</a> let Google use what it receives to improve its products, which can include people reviewing it. So please don't put passwords, keys or personal details in your questions.</li>
                 <li><strong>GitHub</strong>, where FirstPR reads public issues, code and pull requests.</li>
                 <li><strong>Hosting:</strong> the website runs on Vercel, the server on Amazon Web Services in Mumbai, and the database on MongoDB Atlas.</li>
             </ul>
@@ -35,9 +35,12 @@ export default function PrivacyPage()
             <p>Go to <Link to="/my">My issues</Link> and choose <strong>Delete my account</strong> at the bottom. Your account, saved issues, hints and chats are removed right away. Only today's count of AI uses is kept until midnight (India time), so that deleting can't reset the daily limit.</p>
             <p>To also remove FirstPR from your GitHub account, open GitHub's <a href="https://github.com/settings/applications" target="_blank" rel="noreferrer">Settings → Applications</a> and revoke it.</p>
 
+            <h2>Who can use FirstPR</h2>
+            <p>You need to be 18 or older. Google's terms for the Gemini API, which FirstPR uses, require it.</p>
+
             <h2>Questions</h2>
             <p>FirstPR is a student project. <a href={`${REPO}/issues/new`} target="_blank" rel="noreferrer">Open an issue on GitHub</a> for any question about your data.</p>
-            <p className="meta">Last updated 20 December 2026.</p>
+            <p className="meta">Last updated 21 December 2026.</p>
         </article>
     );
 }

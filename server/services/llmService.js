@@ -5,8 +5,10 @@ const { SYSTEM_PROMPT, buildUserPrompt } = require('../prompts/explainIssue');
 const {HINT_SYSTEM_PROMPT, buildHintPrompt}=require('../prompts/hint');
 const { CHAT_SYSTEM_PROMPT } = require('../prompts/chat');
 const httpError = require('../utils/httpError');
+const { recordUsage } = require('./usageService');
 const LLM_TIMEOUT_MS=20000;
 const RETRYABLE_STATUSES = [429, 500, 503, 504];
+const QUOTA_WAIT_MAX_MS = 65000;      // background work waits up to this long when Gemini asks; longer = a daily limit
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 1. The shape we expect back (same 9 fields the system prompt describes).
@@ -45,7 +47,7 @@ function getClient() {
 //    return data or throw errors; the controller sends the response.
 async function explainIssue(issue,context=null) 
 {
-  const response = await callGemini({
+  const response = await callGemini('explain', {
     model: process.env.GEMINI_MODEL,
     contents: buildUserPrompt(issue,context), // the data (changes every request)
     config: {
@@ -77,7 +79,7 @@ async function explainIssue(issue,context=null)
   return result.data;
 }
 async function askForHint(contents) {
-    const response=await callGemini({
+    const response=await callGemini('hint', {
       model:process.env.GEMINI_MODEL,
       contents,
       config:{
@@ -140,11 +142,18 @@ async function withRetry(makeCall, options = {})
     }
     catch(error)
     {
+      const asked = error.status === 429 && options.waitForQuota ? retryDelayMs(error) : null;
+      // Day 23: Gemini asks to wait hours, not seconds: a DAILY limit is used up. Retrying can't help,
+      // so say when it resets and let the worker park the job until then (worker.js).
+      if (asked > QUOTA_WAIT_MAX_MS)
+      {
+        const resetAt = new Date(Date.now() + asked);
+        throw Object.assign(httpError(503, "Gemini's daily limit for reading code is used up"), { quotaResetAt: resetAt });
+      }
       if(RETRYABLE_STATUSES.includes(error.status) && attempts<3)
       {
-        const asked = error.status === 429 && options.waitForQuota ? retryDelayMs(error) : null;
-        if (asked) console.warn(`Gemini quota hit, waiting ${Math.round(asked / 1000)} s as asked`);
-        await sleep(asked ? Math.min(asked, 65000) + 1000 : 1000 * 2 ** (attempts - 1) + Math.random()*500);
+        if (asked) console.warn(`Gemini quota hit, waiting ${Math.round(asked / 1000) + 1} s as asked`);
+        await sleep(asked ? asked + 1000 : 1000 * 2 ** (attempts - 1) + Math.random()*500);
       }
       else
       {
@@ -164,13 +173,16 @@ async function withRetry(makeCall, options = {})
   }
 }
 
-async function callGemini(request)
+// kind ('explain' | 'hint') is only for the usage log.
+async function callGemini(kind, request)
 {
-  return withRetry((signal) => getClient().models.generateContent({
+  const response = await withRetry((signal) => getClient().models.generateContent({
     model:process.env.GEMINI_MODEL,
     contents: request.contents,
     config: {...request.config, abortSignal: signal},
   }));
+  await recordUsage(kind, response.usageMetadata);
+  return response;
 }
 // Day 17: stream a chat answer piece by piece. Yields text as Gemini produces it.
 // signal: aborts the stream (the browser left, Stop was pressed, or the time limit passed).
@@ -183,10 +195,19 @@ async function* streamChat({ contents, signal })
     contents,
     config: { systemInstruction: CHAT_SYSTEM_PROMPT, maxOutputTokens: 1024, abortSignal: signal },
   }));
-  for await (const chunk of stream)
+  let usage;                                    // Gemini sends the token counts with the last pieces
+  try
   {
-    const text = chunk.text;
-    if (text) yield text;
+    for await (const chunk of stream)
+    {
+      if (chunk.usageMetadata) usage = chunk.usageMetadata;
+      const text = chunk.text;
+      if (text) yield text;
+    }
+  }
+  finally
+  {
+    await recordUsage('chat', usage);           // also when stopped early: the request still counted
   }
 }
 module.exports = { explainIssue, IssueExplanationSchema ,generateHint ,HintSchema, getClient, withRetry, streamChat};

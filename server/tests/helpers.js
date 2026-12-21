@@ -103,7 +103,7 @@ models.generateContent = async ({ config }) =>
     gemini.calls.generate += 1;
     takeFailure();
     const isHint = config.systemInstruction.includes('hint ladder');
-    return { text: JSON.stringify(isHint ? gemini.hint : gemini.explanation) };
+    return { text: JSON.stringify(isHint ? gemini.hint : gemini.explanation), usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 50 } };
 };
 models.embedContent = async ({ contents }) =>
 {
@@ -118,11 +118,11 @@ models.generateContentStream = async ({ config }) =>
     const pieces = [...gemini.chatPieces];
     return (async function* stream()
     {
-        for (const text of pieces)
+        for (const [i, text] of pieces.entries())
         {
             if (config.abortSignal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
             await new Promise((r) => setTimeout(r, 5));
-            yield { text };
+            yield i === pieces.length - 1 ? { text, usageMetadata: { promptTokenCount: 800, candidatesTokenCount: 60 } } : { text };
         }
     })();
 };

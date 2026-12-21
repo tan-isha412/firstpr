@@ -1,8 +1,26 @@
 const User = require('../models/User');
+const SiteUsage = require('../models/SiteUsage');
 const httpError = require('../utils/httpError');
 
 const DAILY_AI_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 30;
+// Day 23: a cap for everyone together, below Gemini's free daily request limit, so the site says
+// "used up for today" instead of failing with "The AI is busy". Read on each call so tests can change it.
+const siteDailyLimit = () => Number(process.env.AI_SITE_DAILY_LIMIT) || 500;
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });   // IST "YYYY-MM-DD"
+
+// The site-wide check + add, in one atomic step like the per-user one below.
+async function chargeSite(cost)
+{
+    const day = today();
+    try { await SiteUsage.updateOne({ day }, { $setOnInsert: { uses: 0 } }, { upsert: true }); }   // today's row exists
+    catch (err) { if (err.code !== 11000) throw err; }                                               // another request made it first
+    const row = await SiteUsage.findOneAndUpdate(
+        { day, uses: { $lte: siteDailyLimit() - cost } },
+        { $inc: { uses: cost } },
+        { returnDocument: 'after' },
+    );
+    if (!row) throw httpError(429, "FirstPR has used all of today's AI for everyone. It resets at midnight IST.");
+}
 
 async function chargeAi(userId, cost = 1)
 {
@@ -22,20 +40,28 @@ async function chargeAi(userId, cost = 1)
     );
     // No match = no room left (or no such user)
     if (!user) throw httpError(429, 'Daily AI limit reached. It resets at midnight IST.');
+    // Step 3: the site-wide cap. Full? Give this user's uses back, so they aren't charged for nothing.
+    try { await chargeSite(cost); }
+    catch (err) { await refundUser(userId, cost); throw err; }
     return DAILY_AI_LIMIT - user.aiUsage.count;   // uses left
 }
 // Give uses back when the AI failed before producing anything (Day 17 chat).
 // Only touches today's counter and never goes below 0.
-async function refundAi(userId, cost = 1)
+async function refundUser(userId, cost)
 {
     await User.updateOne(
         { _id: userId, 'aiUsage.day': today(), 'aiUsage.count': { $gte: cost } },
         { $inc: { 'aiUsage.count': -cost } }
     );
 }
+async function refundAi(userId, cost = 1)
+{
+    await refundUser(userId, cost);
+    await SiteUsage.updateOne({ day: today(), uses: { $gte: cost } }, { $inc: { uses: -cost } });   // and the site's count
+}
 function aiLeft(user)
 {
     if (user.aiUsage?.day !== today()) return DAILY_AI_LIMIT;
     return Math.max(0, DAILY_AI_LIMIT - user.aiUsage.count);
 }
-module.exports = { chargeAi, refundAi, aiLeft, DAILY_AI_LIMIT, today };
+module.exports = { chargeAi, refundAi, aiLeft, DAILY_AI_LIMIT, siteDailyLimit, today };

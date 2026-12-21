@@ -91,4 +91,11 @@ async function getKnownPaths(repo)
     const paths = await CodeChunk.distinct('path', { repo: repo.toLowerCase() });
     return new Set(paths);
 }
-module.exports={runIndexJob, findRelevantFiles,findRelevantChunks,getRepoDocs,getKnownPaths,findUsableIndex};
+// Day 23: note that someone used this repo's index (explain, chat, files). The worker only re-reads
+// repos used in the last 7 days, so the daily embedding limit isn't spent on repos nobody opens.
+async function markUsed(index)
+{
+    if (!index || (index.lastUsedAt && Date.now() - index.lastUsedAt < 60 * 60 * 1000)) return;   // at most one write an hour
+    await RepoIndex.updateOne({ _id: index._id }, { lastUsedAt: new Date() }).catch(() => {});
+}
+module.exports={runIndexJob, findRelevantFiles,findRelevantChunks,getRepoDocs,getKnownPaths,findUsableIndex,markUsed};
