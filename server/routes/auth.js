@@ -1,10 +1,11 @@
 const express=require('express');
 const requireLogin=require('../middleware/requireAuth');
 const auth=express.Router();
-const {githubLogin,githubCallback,getMe,updateMe,logout}=require('../controllers/authControllers');
+const {githubLogin,githubCallback,getMe,updateMe,logout,deleteMe}=require('../controllers/authControllers');
 auth.get('/github',githubLogin);
 auth.get('/github/callback',githubCallback);
 auth.get('/me', requireLogin, getMe);
 auth.patch('/me', requireLogin, updateMe);
+auth.delete('/me', requireLogin, deleteMe);
 auth.post('/logout', logout);
 module.exports=auth;

@@ -367,6 +367,23 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .settings { margin-top: var(--s8); padding-top: var(--s6); border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--s6); }
 .settings > div > p { margin-top: var(--s2); color: var(--ink-3); max-width: 36ch; }
+.settings + .settings { margin-top: var(--s7); }
+.settings-title { font-size: var(--t-lg); }
+.danger-zone { display: grid; gap: var(--s3); justify-items: start; }
+.danger-zone > p { color: var(--ink-2); max-width: 52ch; }
+.btn-danger { color: var(--bad-ink); }
+.btn-danger:hover:not(:disabled) { border-color: color-mix(in oklch, var(--bad) 45%, transparent); background: var(--bad-soft); }
+
+/* ---------- privacy ---------- */
+.legal { max-width: 680px; margin: var(--s6) auto 0; }
+.legal .lede { margin-top: var(--s3); font-size: var(--t-read); color: var(--ink-2); }
+.legal h2 { font-size: var(--t-lg); margin: var(--s7) 0 var(--s3); }
+.legal p, .legal li { color: var(--ink-2); line-height: 1.65; }
+.legal p + p { margin-top: var(--s3); }
+.legal ul { padding-left: 1.2em; display: grid; gap: var(--s3); margin-bottom: var(--s3); }
+.legal strong { color: var(--ink); font-weight: 600; }
+.legal a { color: var(--ink); text-underline-offset: 3px; }
+.legal .meta { margin-top: var(--s7); }
 
 /* ---------- preferences form ---------- */
 .prefs { display: grid; gap: var(--s5); }

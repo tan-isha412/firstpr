@@ -59,9 +59,41 @@ jobs:
       - name: Known vulnerabilities
         run: npm audit --omit=dev --audit-level=high
 
-  smoke:
+  e2e:
+    # Browser tests: the real client and API in Chromium, with fake Gemini and fake GitHub (e2e/e2e-api.js)
     runs-on: ubuntu-latest
     needs: [test, client]
+    services:
+      mongo:
+        image: mongo:8
+        ports: ["27017:27017"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install
+        run: |
+          npm ci --prefix server
+          npm ci --prefix client
+          npm ci --prefix e2e
+      - name: Install Chromium
+        working-directory: e2e
+        run: npx playwright install --with-deps chromium
+      - name: Run browser tests
+        working-directory: e2e
+        run: npx playwright test --project=e2e
+      - name: Keep the report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 7
+
+  smoke:
+    runs-on: ubuntu-latest
+    needs: [test, client, e2e]
     steps:
       - uses: actions/checkout@v4
       - name: Copy env

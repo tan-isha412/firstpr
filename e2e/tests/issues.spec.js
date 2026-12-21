@@ -1,0 +1,23 @@
+const { test, expect } = require('./fixtures');
+
+test('save an issue from the feed, then move it across the board', async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await page.goto('/');
+    const row = page.getByRole('listitem').filter({ hasText: 'Cart badge says' });
+    await row.getByRole('button', { name: 'Save' }).click();
+    await expect(row.getByRole('link', { name: 'Saved' })).toBeVisible();
+
+    await row.getByRole('link', { name: 'Saved' }).click();
+    await expect(page).toHaveURL(/\/my$/);
+    const card = page.locator('.task-card').filter({ hasText: 'Cart badge says' });
+    await expect(card).toBeVisible();
+    await expect(page.locator('.column[data-status="saved"]')).toContainText('Cart badge says');
+
+    await card.getByRole('combobox', { name: 'Status' }).selectOption('working');
+    await expect(page.locator('.column[data-status="working"]')).toContainText('Cart badge says');
+
+    page.once('dialog', (d) => d.accept());
+    await card.getByRole('button', { name: 'Remove from my issues' }).click();
+    await expect(page.locator('.task-card')).toHaveCount(0);
+});
