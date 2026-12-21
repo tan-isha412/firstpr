@@ -2,10 +2,10 @@ const User = require('../models/User');
 const SiteUsage = require('../models/SiteUsage');
 const httpError = require('../utils/httpError');
 
-const DAILY_AI_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 30;
+const DAILY_AI_LIMIT = Number(process.env.AI_DAILY_LIMIT) || 20;   // Day 23: 20, so one heavy user can't eat the site's free 400
 // Day 23: a cap for everyone together, below Gemini's free daily request limit, so the site says
 // "used up for today" instead of failing with "The AI is busy". Read on each call so tests can change it.
-const siteDailyLimit = () => Number(process.env.AI_SITE_DAILY_LIMIT) || 500;
+const siteDailyLimit = () => Number(process.env.AI_SITE_DAILY_LIMIT) || 400;   // free Flash-Lite: 500 requests/day; keep 20% spare
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });   // IST "YYYY-MM-DD"
 
 // The site-wide check + add, in one atomic step like the per-user one below.

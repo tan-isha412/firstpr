@@ -4,7 +4,7 @@ require('dotenv').config();                                  //load .env before 
 const mongoose = require('mongoose');
 const databaseConnect = require('./configs/db');             //reuse the API's connect function instead of a copy
 const { RepoIndex } = require('./models/RepoIndex');         //path from server/ (the Docker image only contains server/)
-const { runIndexJob } = require('./services/indexService');  //was used below but never imported
+const { runIndexJob, trimStorage } = require('./services/indexService');  //was used below but never imported
 
 const minutesFromNow = (m) => new Date(Date.now() + m * 60 * 1000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); //to wait when the queue is empty
@@ -18,7 +18,7 @@ const SiteUsage = require('./models/SiteUsage');
 const { today } = require('./services/quotaService');
 // Day 23: embedding requests per day the worker may spend reading repos. The rest of Gemini's free
 // daily limit stays for users' searches (explain, chat, files), which need it to see the code.
-const indexDailyLimit = () => Number(process.env.EMBED_INDEX_DAILY_LIMIT) || 600;
+const indexDailyLimit = () => Number(process.env.EMBED_INDEX_DAILY_LIMIT) || 500;   // free embeddings: 1,000/day, half for searches
 let pausedUntil = 0;                                         // set when the daily limit or budget is used up
 
 async function checkForUpdates()
@@ -76,11 +76,12 @@ async function processJob(job, run = runIndexJob)        // job = the doc claimN
     const started = Date.now();
     try
     {
-        const result = await run(job.repo);
+        const { embedded, ...result } = await run(job.repo);
         await RepoIndex.updateOne({ _id: job._id }, {
             status: 'ready', ...result, attempts: 0, error: null, lockedUntil: null, lastCheckedAt: new Date(),
         });
-        console.log(`indexed ${job.repo} in ${Math.round((Date.now() - started) / 1000)} s, ${result.chunkCount} chunks (source=${job.source})`);
+        console.log(`indexed ${job.repo} in ${Math.round((Date.now() - started) / 1000)} s, ${result.chunkCount} chunks, ${embedded ?? '?'} newly embedded (source=${job.source})`);
+        await trimStorage(job.repo);
     }
     catch (err)
     {

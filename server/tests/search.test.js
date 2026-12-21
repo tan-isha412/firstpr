@@ -1,5 +1,6 @@
 // Day 20 search: BM25, rank fusion, and finding the right file in an indexed (fake) repository.
-const { useDatabase, github } = require('./helpers');
+const { useDatabase, github, gemini } = require('./helpers');
+const { CodeChunk } = require('../models/CodeChunk');
 const { test, before, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { tokenize, bm25, rrf } = require('../services/searchService');
@@ -76,4 +77,41 @@ test('ATLAS_SEARCH=on on a database without Atlas falls back to local ranking', 
 test('a repository that was never indexed returns nothing and costs no embedding', async () =>
 {
     assert.deepEqual(await findRelevantFiles('acme/unknown', 'anything'), []);
+});
+
+test('a refresh reads and embeds only the files that changed', async () =>
+{
+    const files = {
+        'src/a.js': lines(70, 'alpha'),                 // 2 chunks
+        'src/b.js': lines(30, 'bravo'),                 // 1 chunk
+        'src/c.js': lines(30, 'charlie'),               // 1 chunk
+    };
+    github.trees.set('acme/grow', { sha: 'v1', files: { ...files } });
+    const first = await runIndexJob('acme/grow');
+    assert.equal(first.chunkCount, 4);
+    assert.equal(first.embedded, 4);
+    const keptIds = (await CodeChunk.find({ repo: 'acme/grow', path: 'src/a.js' })).map((c) => String(c._id)).sort();
+
+    // v2: b.js changed, c.js deleted, d.js added, a.js untouched
+    github.trees.set('acme/grow', { sha: 'v2', files: { 'src/a.js': files['src/a.js'], 'src/b.js': lines(30, 'bravo-two'), 'src/d.js': lines(10, 'delta') } });
+    const before = gemini.calls.embed;
+    const second = await runIndexJob('acme/grow');
+    assert.equal(second.commitSha, 'v2');
+    assert.equal(second.embedded, 2);                   // b.js and d.js only
+    assert.equal(gemini.calls.embed - before, 1);       // in one request
+    assert.equal(second.chunkCount, 4);
+    const paths = (await CodeChunk.distinct('path', { repo: 'acme/grow' })).sort();
+    assert.deepEqual(paths, ['src/a.js', 'src/b.js', 'src/d.js']);
+    assert.deepEqual((await CodeChunk.find({ repo: 'acme/grow', path: 'src/a.js' })).map((c) => String(c._id)).sort(), keptIds);
+    assert.equal(await CodeChunk.countDocuments({ repo: 'acme/grow' }), 4);
+});
+
+test('an index from before blob shas is upgraded without new embeddings', async () =>
+{
+    await CodeChunk.updateMany({ repo: 'acme/grow' }, { $unset: { blobSha: 1 } });
+    const before = gemini.calls.embed;
+    const result = await runIndexJob('acme/grow');
+    assert.equal(result.embedded, 0);                   // same texts: embeddings reused
+    assert.equal(gemini.calls.embed, before);
+    assert.equal(await CodeChunk.countDocuments({ repo: 'acme/grow', blobSha: { $exists: true } }), 4);
 });
