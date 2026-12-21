@@ -108,29 +108,29 @@ async function askAboutIssue(req, res)
         clearInterval(ping);
     }
 
+    // Save (or refund) BEFORE the last event, so when the browser hears "done" the answer is
+    // already stored and the AI meter it re-reads is already right.
+    try
+    {
+        if (!answer)                                             // nothing came back: give the use back, save nothing
+            await refundAi(req.user._id, 1);
+        else
+            await Contribution.updateOne({ _id: c._id }, {
+                $push: { chat: { $each: [
+                    { role: 'user', text: message, at: new Date() },
+                    { role: 'model', text: answer, grounded, stopped: stopped ?? undefined, at: new Date() },
+                ], $slice: -MAX_CHAT } },                        // keep only the newest MAX_CHAT messages
+            });
+    }
+    catch (err)
+    {
+        console.error('saving chat failed:', err.message);      // the user still gets the answer they already saw
+    }
+
     const issueText = `${c.issue.title}\n${c.issue.body || ''}`;
     if (errorMessage) send({ type: 'error', message: errorMessage });
     else send({ type: 'done', grounded, stopped, unverified: answer ? findUnverifiedPaths(answer, knownPaths, issueText) : [], refunded: !answer });
     if (open()) res.end();
-
-    try
-    {
-        if (!answer)                                             // nothing came back: give the use back, save nothing
-        {
-            await refundAi(req.user._id, 1);
-            return;
-        }
-        await Contribution.updateOne({ _id: c._id }, {
-            $push: { chat: { $each: [
-                { role: 'user', text: message, at: new Date() },
-                { role: 'model', text: answer, grounded, stopped: stopped ?? undefined, at: new Date() },
-            ], $slice: -MAX_CHAT } },                            // keep only the newest MAX_CHAT messages
-        });
-    }
-    catch (err)
-    {
-        console.error('saving chat failed:', err.message);    // the response is already finished
-    }
 }
 
 // DELETE /api/contributions/:id/chat   → start the conversation again (free)
