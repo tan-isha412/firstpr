@@ -22,7 +22,7 @@ export default function Hero()
                 </p>
                 <div className="hero-actions">
                     <SignInButton size="lg" />
-                    <a className="text-link" href="#feed">Browse issues first <ArrowDown size={16} aria-hidden="true" /></a>
+                    <a className="text-link" href="#feed">See a few issues <ArrowDown size={16} aria-hidden="true" /></a>
                 </div>
                 <p className="hero-note"><Lock size={14} aria-hidden="true" /> Free. FirstPR only reads your public GitHub profile.</p>
             </div>

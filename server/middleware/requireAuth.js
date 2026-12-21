@@ -23,4 +23,20 @@ const requireLogin = async (req, res, next) => {
   }
 };
 
+// Like requireLogin, but a visitor without a valid sign-in is let through as signed out (no req.user).
+// For pages that show a smaller version to visitors, like the 3-issue feed preview.
+const optionalLogin = async (req, res, next) => {
+  const token = req.cookies?.token;
+  if (!token) return next();
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const user = await User.findById(decoded.sub);
+    if (user) req.user = user;
+  } catch {
+    // an expired or broken cookie: treat as signed out
+  }
+  next();
+};
+
 module.exports = requireLogin;
+module.exports.optionalLogin = optionalLogin;

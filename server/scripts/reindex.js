@@ -2,7 +2,7 @@
 // Use it after changing how repos are read (which files, chunk sizes), since the worker's daily
 // refresh only re-reads a repo when it has a new commit.
 //
-//   node scripts/reindex.js owner/name           queue it, and forget the "files likely involved" lists
+//   node scripts/reindex.js owner/name           queue it, and forget the "where to look first" lists
 //                                                 saved for its issues, so they're searched again
 //   node scripts/reindex.js owner/name --dry-run  show what would change, change nothing
 //

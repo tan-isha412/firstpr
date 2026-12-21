@@ -21,6 +21,7 @@ const FEED = {
         ['acme/storefront', 88, 'Cart badge says "1 items" instead of "1 item"', ['bug', 'good first issue'], 2],
         ['acme/storefront', 91, 'Add a loading state to the checkout button', ['enhancement', 'good first issue'], 0],
         ['docs-co/handbook', 12, 'Typo in the contributing guide: "recieve"', ['documentation', 'good first issue'], 1],
+        ['acme/storefront', 97, 'Sort order resets after a page refresh', ['bug', 'good first issue'], 0],
     ],
     python: [
         ['pyfolk/clihelper', 204, 'Help text for a hidden option still shows in usage', ['bug', 'good first issue'], 4],
