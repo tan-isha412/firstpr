@@ -131,9 +131,9 @@ async function markUsed(index)
     await RepoIndex.updateOne({ _id: index._id }, { lastUsedAt: new Date() }).catch(() => {});
 }
 // Day 23: Atlas's free tier holds 512 MB, and code chunks are most of it (about 10 KB each with
-// the embedding). When there are more than MAX_STORED_CHUNKS, drop the code of the repos nobody
+// the embedding; 17.5 MB for 1,432 chunks in production). When there are more than MAX_STORED_CHUNKS, drop the code of the repos nobody
 // opened for the longest time (never opened first). If someone opens one again, it is read again.
-const maxStoredChunks = () => Number(process.env.MAX_STORED_CHUNKS) || 25000;
+const maxStoredChunks = () => Number(process.env.MAX_STORED_CHUNKS) || 20000;   // ≈ 245 MB of data, ≈ 340 MB on disk
 async function trimStorage(keepRepo)
 {
     const limit = maxStoredChunks();

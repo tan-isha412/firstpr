@@ -125,7 +125,7 @@ cd client; npm install; npm run dev     # http://localhost:5173
 | `AI_DAILY_LIMIT` | Optional, default 20 |
 | `AI_SITE_DAILY_LIMIT` | Optional, default 400: AI uses per day for everyone together, kept below Flash-Lite's free 500 requests a day |
 | `USD_INR` | Optional, default 85: only for the paid-tier ₹ estimate in `scripts/usage.js` |
-| `MAX_STORED_CHUNKS` | Optional, default 25000 (about 250 MB): above it, the code of the least-used repos is removed so the free Atlas cluster never fills up |
+| `MAX_STORED_CHUNKS` | Optional, default 20000 (about 245 MB): above it, the code of the least-used repos is removed so the free Atlas cluster never fills up |
 | `EMBED_INDEX_DAILY_LIMIT` | Optional, default 500: embedding requests a day the worker may use to read repos; the rest of the free 1,000 stay for users' searches |
 | `SEARCH_MODE`, `ATLAS_SEARCH` | Optional: `hybrid` adds keyword search, `on` uses Atlas Vector Search |
 
