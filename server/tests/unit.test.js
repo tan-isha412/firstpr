@@ -7,6 +7,7 @@ const { checkCitations, findUnverifiedPaths } = require('../utils/citations');
 const { buildChatContents } = require('../prompts/chat');
 const { schemas } = require('../middleware/validate');
 const { makeBatches } = require('../services/embeddingService');
+const { getRepoFiles } = require('../services/githubService');
 
 test('chunker: 60-line chunks that overlap by 10 lines', () =>
 {
@@ -34,6 +35,12 @@ test('chat: paths in an answer that are not in the repo or the issue are reporte
 {
     const answer = 'Open `src/a.js` and then `lib/ghost.ts`. The issue mentions `docs/setup.md`.';
     assert.deepEqual(findUnverifiedPaths(answer, new Set(['src/a.js']), 'see docs/setup.md'), ['lib/ghost.ts']);
+});
+
+test('chat: README and CONTRIBUTING are never reported, even when no code was read', () =>
+{
+    const answer = 'Read `README.md`, then `.github/CONTRIBUTING.md` and `docs/Readme.rst`. Then open `src/app.js`.';
+    assert.deepEqual(findUnverifiedPaths(answer, new Set(), ''), ['src/app.js']);
 });
 
 test('chat prompt: history is trimmed, starts with the user, and carries the code', () =>
@@ -76,4 +83,70 @@ test('embedding batches respect both the count and the token budget', () =>
     assert.deepEqual(makeBatches(small).map((b) => b.length), [50, 50, 20]);
     const big = Array.from({ length: 6 }, () => 'x'.repeat(32000));     // ~8000 tokens each
     assert.deepEqual(makeBatches(big).map((b) => b.length), [2, 2, 2]);
+});
+
+// A fake GitHub for getRepoFiles only: trees by sha, and a flag to cut the recursive list short.
+async function withTrees(trees, fn)
+{
+    const real = globalThis.fetch;
+    globalThis.fetch = async (input) =>
+    {
+        const url = new URL(typeof input === 'string' ? input : input.url);
+        const sha = url.pathname.split('/').pop();
+        const body = trees[`${sha}${url.search}`] ?? trees[sha];
+        if (body === 'slow') return new Response(new ReadableStream({ start(c) { c.error(Object.assign(new Error('aborted'), { name: 'TimeoutError' })); } }));
+        return body ? new Response(JSON.stringify(body)) : new Response('{}', { status: 404 });
+    };
+    try { return await fn(); }
+    finally { globalThis.fetch = real; }
+}
+const blob = (path, size = 100) => ({ path, type: 'blob', size });
+
+test('repo files: skips package caches and PR templates, and puts code before markdown', async () =>
+{
+    const { paths } = await withTrees({ HEAD: { sha: 'c1', tree: [
+        blob('.github/pull_request_template.md'), blob('.github/ISSUE_TEMPLATE/bug.md'),
+        blob('.pnpm-store/v3/files/00/index.js'), blob('docs/guide.md'), blob('src/app.ts'), blob('src/big.ts', 50000),
+    ] } }, () => getRepoFiles('acme/widgets'));
+    assert.deepEqual(paths, ['src/app.ts', 'docs/guide.md']);
+});
+
+test('repo files: when GitHub cuts the list short, each top-level folder is listed on its own', async () =>
+{
+    const trees = {
+        'HEAD?recursive=1': { sha: 'c1', truncated: true, tree: [blob('.github/pull_request_template.md'), blob('.pnpm-store/a.js')] },
+        HEAD: { sha: 'c1', tree: [
+            blob('README.md'), { path: '.pnpm-store', type: 'tree', sha: 'store' },
+            { path: 'src', type: 'tree', sha: 'srcsha' }, { path: 'docs', type: 'tree', sha: 'docsha' },
+        ] },
+        'srcsha?recursive=1': { sha: 'srcsha', tree: [blob('index.ts'), blob('lib/search.ts')] },
+        'docsha?recursive=1': { sha: 'docsha', tree: [blob('setup.md')] },
+    };
+    const { commitSha, paths } = await withTrees(trees, () => getRepoFiles('mind/vault'));
+    assert.equal(commitSha, 'c1');
+    assert.deepEqual(paths, ['src/index.ts', 'src/lib/search.ts', 'README.md', 'docs/setup.md']);   // .pnpm-store never listed
+});
+
+test('repo files: a file list too slow to arrive is walked folder by folder too', async () =>
+{
+    const { commitSha, paths } = await withTrees({
+        'HEAD?recursive=1': 'slow',
+        HEAD: { sha: 'c2', tree: [{ path: 'lib', type: 'tree', sha: 'libsha' }] },
+        'libsha?recursive=1': { sha: 'libsha', tree: [blob('main.py')] },
+    }, () => getRepoFiles('big/repo'));
+    assert.equal(commitSha, 'c2');
+    assert.deepEqual(paths, ['lib/main.py']);
+});
+
+test('repo files: a big repo is shared across folders, source before tests before docs', async () =>
+{
+    const many = (dir, n, ext = 'ts') => Array.from({ length: n }, (_, i) => blob(`${dir}/f${String(i).padStart(3, '0')}.${ext}`));
+    const { paths } = await withTrees({ HEAD: { sha: 'c3', tree: [
+        ...many('contract/src', 120, 'rs'), ...many('contract/src/test', 60, 'rs'), ...many('mcp', 120),
+        blob('server/src/middleware/apiKeyAuth.ts'), blob('server/tests/auth.test.ts'), blob('docs/a.md'),
+    ] } }, () => getRepoFiles('mind/vault'));
+    assert.equal(paths.length, 150);
+    assert.ok(paths.includes('server/src/middleware/apiKeyAuth.ts'), 'a small folder after two big ones still gets read');
+    assert.ok(!paths.some((p) => p.includes('/test')), 'tests only once the source is in');
+    assert.ok(!paths.includes('docs/a.md'));
 });
