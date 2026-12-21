@@ -19,7 +19,10 @@ function AnswerNotes({ m })
             {m.unverified?.length > 0 && (
                 <p className="msg-note warn">
                     <TriangleAlert size={14} aria-hidden="true" />
-                    <span>Not found in the code FirstPR has read: {m.unverified.map((p, i) => <span key={p}>{i > 0 && ', '}<code>{p}</code></span>)}. Check it exists before relying on it.</span>
+                    <span>
+                        {m.grounded ? 'Not found in the code FirstPR has read: ' : "FirstPR hasn't read this repository's code yet, so it couldn't check: "}
+                        {m.unverified.map((p, i) => <span key={p}>{i > 0 && ', '}<code>{p}</code></span>)}. Check it exists before relying on it.
+                    </span>
                 </p>
             )}
         </>

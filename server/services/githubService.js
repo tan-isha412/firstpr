@@ -7,9 +7,15 @@ const ISSUE_URL_REGEX =
 
 const CODE_EXTENSIONS = ['.js', '.jsx', '.ts', '.tsx', '.py', '.java', '.go', '.rb', '.php',
   '.cs', '.c', '.cpp', '.h', '.rs', '.kt', '.swift', '.vue', '.svelte', '.md'];
-const SKIP = ['node_modules/', 'dist/', 'build/', 'vendor/', '.min.', 'package-lock', '.lock'];
+// Never read: dependencies, build output, package caches, minified code, lockfiles, and issue/PR
+// templates (they talk about issues in general, so they'd match every question). Matched in lowercase.
+const SKIP = ['node_modules/', 'dist/', 'build/', 'vendor/', '.min.', 'package-lock', '.lock',
+  '.pnpm-store/', '.yarn/', '.next/', '.nuxt/', 'coverage/', '__pycache__/', 'venv/',
+  'issue_template', 'pull_request_template'];
 const MAX_FILE_BYTES = 40000;
 const MAX_FILES = 150;
+const MAX_DIRS = 20;          // when GitHub cuts the file list short: top-level folders we list one by one
+const isSkipped = (path) => { const p = path.toLowerCase(); return SKIP.some((s) => p.includes(s)); };
 
 const README_PATHS = ['README.md', 'Readme.md', 'readme.md', 'README.rst', 'README'];
 const CONTRIBUTING_PATHS = ['CONTRIBUTING.md', 'Contributing.md', 'contributing.md', '.github/CONTRIBUTING.md', 'docs/CONTRIBUTING.md', 'CONTRIBUTING.rst'];
@@ -161,22 +167,69 @@ async function findLinkedPR({ repo, number, username })
       state:pr.pull_request.merged_at ? 'merged' : pr.state,   // 'merged' | 'open' | 'closed'
     };
 }
+async function listTree(repo, treeSha, recursive)
+{
+    const response = await githubFetch(`https://api.github.com/repos/${repo}/git/trees/${treeSha}${recursive ? '?recursive=1' : ''}`);
+    if (response.status == 404) throw httpError(404, 'No such repo present');
+    if (!response.ok) throw httpError(502, 'Could not read the repository');
+    try { return await response.json(); }
+    catch { throw httpError(504, 'GitHub took too long to respond'); }   // the 8 s limit can hit while a big list is still arriving
+}
+const isWanted = (item) =>
+    item.type === 'blob' &&
+    item.size <= MAX_FILE_BYTES &&
+    CODE_EXTENSIONS.some((ext) => item.path.endsWith(ext)) &&
+    !isSkipped(item.path);
+const isDoc = (path) => path.endsWith('.md');
+const isTest = (path) => /(^|\/)(tests?|__tests__|spec)\//i.test(path) || /\.(test|spec)\.\w+$/i.test(path);
+
+// Which files get read when a repo has more than MAX_FILES: source first, then tests, then docs, and
+// within each kind one file per top-level folder in turn, so one big folder can't use up the whole
+// budget and leave the rest of a monorepo unread (e.g. server/ never reached after contract/ and mcp/).
+function pickFiles(files)
+{
+    const out = [];
+    for (const kind of [(p) => !isDoc(p) && !isTest(p), (p) => !isDoc(p) && isTest(p), isDoc])
+    {
+        const byFolder = new Map();
+        for (const p of files.filter(kind))
+        {
+            const folder = p.includes('/') ? p.split('/')[0] : '';
+            if (!byFolder.has(folder)) byFolder.set(folder, []);
+            byFolder.get(folder).push(p);
+        }
+        const queues = [...byFolder.values()];
+        while (out.length < MAX_FILES && queues.some((q) => q.length))
+            for (const q of queues)
+                if (q.length && out.length < MAX_FILES) out.push(q.shift());
+    }
+    return out;
+}
+
 async function getRepoFiles(repo)
 {
-    const response=await githubFetch(`https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`);
-    if(response.status==404) throw httpError(404,'No such repo present');
-    if(!response.ok) throw httpError(502, 'Could not read the repository');
-    const data=await response.json();
-    const paths = data.tree
-    .filter((item) =>
-      item.type === "blob" &&                                         
-      item.size <= MAX_FILE_BYTES &&                                          
-      CODE_EXTENSIONS.some((ext) => item.path.endsWith(ext)) &&   
-      !SKIP.some((s) => item.path.includes(s)))                  
-    .map((item) => item.path)                                       
-    .slice(0, MAX_FILES);
-
-  return { commitSha: data.sha, paths };
+    let data = null;
+    try { data = await listTree(repo, 'HEAD', true); }
+    catch (err) { if (err.statusCode !== 504) throw err; }            // too slow: a huge list, walk the folders below
+    let items = data?.tree;
+    let commitSha = data?.sha;
+    if (!data || data.truncated)
+    {
+        // GitHub cut the list short or took too long (a huge repo, or a committed package cache like
+        // .pnpm-store), and the part it kept may hold no code at all. So: list the top level, then each
+        // folder we'd read on its own, skipping caches without ever listing them.
+        const root = await listTree(repo, 'HEAD', false);
+        commitSha = root.sha;
+        items = root.tree.filter((i) => i.type === 'blob');
+        const dirs = root.tree.filter((i) => i.type === 'tree' && !isSkipped(`${i.path}/`)).slice(0, MAX_DIRS);
+        for (const dir of dirs)
+        {
+            const sub = await listTree(repo, dir.sha, true);
+            items.push(...sub.tree.map((i) => ({ ...i, path: `${dir.path}/${i.path}` })));
+        }
+    }
+    const paths = pickFiles(items.filter(isWanted).map((i) => i.path));
+    return { commitSha, paths };
 }
 async function fetchFileText(repo,path)
 {

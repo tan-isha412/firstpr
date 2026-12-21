@@ -193,9 +193,14 @@ async function getRelevantFiles(req,res)
     let files;
     try { files=await findRelevantFiles(index.repo, query); }
     catch (err) { await refundAi(req.user._id); throw err; }          // Day 21: the search failed, so this use is given back
-    c.relevantFiles=files;
-    c.filesCommitSha=index.commitSha;
-    await c.save();
+    // Save it only from a finished read: during a refresh these come from the old chunks, and the
+    // commit can be the same (scripts/reindex.js), so a saved answer would never be searched again.
+    if (index.status === 'ready')
+    {
+        c.relevantFiles=files;
+        c.filesCommitSha=index.commitSha;
+        await c.save();
+    }
     res.json({ repo: index.repo, files });
 }
 module.exports={getRelevantFiles,getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution,syncContributions}

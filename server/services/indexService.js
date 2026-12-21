@@ -12,21 +12,20 @@ async function runIndexJob(repo)                                 // FIX: takes t
 {
     const { commitSha, paths } = await getRepoFiles(repo);
     const chunks = [];
+    let fileCount = 0;
     for (const p of paths)
     {
-        const text = await fetchFileText(repo, p);               // FIX: fetchFileText returns the text itself (c.text was undefined)
-        chunks.push(...chunkFile(p, text));
-        if (chunks.length > MAX_CHUNKS)
-        {
-            const err = new Error('Repository is too large to index');
-            err.retryable = false;                               // NEW: trying again won't help, so the worker fails it at once
-            throw err;
-        }
+        const fileChunks = chunkFile(p, await fetchFileText(repo, p));
+        // Full: skip what doesn't fit instead of failing the whole repo. paths are already in priority
+        // order (source, tests, docs), so a big repo keeps its most useful files.
+        if (chunks.length + fileChunks.length > MAX_CHUNKS) continue;
+        chunks.push(...fileChunks);
+        if (fileChunks.length > 0) fileCount += 1;
     }
     const vectors = await embedTexts(chunks.map((c) => c.text), 'RETRIEVAL_DOCUMENT');
     await CodeChunk.deleteMany({ repo });
     await CodeChunk.insertMany(chunks.map((c, i) => ({ ...c, repo, embedding: vectors[i] })));
-    return { commitSha, fileCount: paths.length, chunkCount: chunks.length };   // FIX: return the result; the worker saves 'ready'
+    return { commitSha, fileCount, chunkCount: chunks.length };   // FIX: return the result; the worker saves 'ready'
 }
 // Day 20: both searches below share one ranking (services/searchService.js): vector only, or
 // vector + keyword (hybrid), computed in Node or by Atlas. They differ only in how they pick from it.
