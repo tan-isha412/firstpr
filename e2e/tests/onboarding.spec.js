@@ -14,7 +14,7 @@ test('a new user picks languages first, and the feed opens on their first choice
     await expect(page).toHaveURL('http://localhost:5174/');
     await expect(page.getByRole('button', { name: /Python/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByText('Document the --quiet flag')).toBeVisible();
-    await expect(page.getByText(/AI uses left/)).toContainText('30');
+    await expect(page.getByText(/AI uses left/)).toContainText('20');
 });
 
 test('the privacy page stays readable before onboarding', async ({ page, signIn }) =>

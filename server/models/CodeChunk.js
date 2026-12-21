@@ -26,7 +26,8 @@ const codeChunkSchema=mongoose.Schema(
         {
             type:[Number],
             validate:(v)=>v.length===DIMENSIONS
-        }
+        },
+        blobSha: { type: String },      // Day 23: the file's git blob sha; same sha next time = file unchanged
     }
     
 );

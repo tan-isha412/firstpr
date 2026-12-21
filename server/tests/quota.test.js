@@ -1,4 +1,4 @@
-// The daily AI quota must hold under concurrency: 40 requests at once can't spend more than 30 uses.
+// The daily AI quota must hold under concurrency: 40 requests at once can't spend more than the daily limit.
 const { useDatabase, makeUser } = require('./helpers');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');

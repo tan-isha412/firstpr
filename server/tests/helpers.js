@@ -171,7 +171,7 @@ globalThis.fetch = async (input) =>
         {
             const tree = github.trees.get(m[1].toLowerCase());
             if (!tree) return json({ message: 'Not Found' }, 404);
-            return json({ sha: tree.sha, tree: Object.entries(tree.files).map(([path, text]) => ({ path, type: 'blob', size: text.length })) });
+            return json({ sha: tree.sha, tree: Object.entries(tree.files).map(([path, text]) => ({ path, type: 'blob', size: text.length, sha: require('crypto').createHash('sha1').update(text).digest('hex') })) });
         }
         if ((m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/commits$/)))
         {

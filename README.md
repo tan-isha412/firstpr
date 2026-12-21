@@ -54,7 +54,7 @@ Explanations are cached per issue and per commit, so the first person to open an
 
 ### Limits that keep it cheap
 
-- **30 AI uses per user per day.** Explain, a hint, a chat question, or finding files cost 1 each, and reading a new repo costs 5. The counter is updated with one atomic query, so 40 parallel requests can't overspend it (there's a test for this). If Gemini fails, the use is given back.
+- **20 AI uses per user per day.** Explain, a hint, a chat question, or finding files cost 1 each, and reading a new repo costs 5. The counter is updated with one atomic query, so 40 parallel requests can't overspend it (there's a test for this). If Gemini fails, the use is given back.
 - **Per-user rate limits** on AI routes, with a general limit on the rest.
 - Deleting your account keeps today's counter until midnight, so delete-and-sign-up-again doesn't reset it.
 
@@ -122,10 +122,11 @@ cd client; npm install; npm run dev     # http://localhost:5173
 | `JWT_SECRET` | At least 32 random characters |
 | `CLIENT_URL` | Where to send users after sign-in |
 | `GITHUB_API_TOKEN` | Optional. A read-only token raises GitHub's limit from 60 to 5,000 requests an hour |
-| `AI_DAILY_LIMIT` | Optional, default 30 |
-| `AI_SITE_DAILY_LIMIT` | Optional, default 500: AI uses per day for everyone together, kept below the model's free daily limit |
+| `AI_DAILY_LIMIT` | Optional, default 20 |
+| `AI_SITE_DAILY_LIMIT` | Optional, default 400: AI uses per day for everyone together, kept below Flash-Lite's free 500 requests a day |
 | `USD_INR` | Optional, default 85: only for the paid-tier ₹ estimate in `scripts/usage.js` |
-| `EMBED_INDEX_DAILY_LIMIT` | Optional, default 600: embedding requests a day the worker may use to read repos; the rest stay for users' searches |
+| `MAX_STORED_CHUNKS` | Optional, default 25000 (about 250 MB): above it, the code of the least-used repos is removed so the free Atlas cluster never fills up |
+| `EMBED_INDEX_DAILY_LIMIT` | Optional, default 500: embedding requests a day the worker may use to read repos; the rest of the free 1,000 stay for users' searches |
 | `SEARCH_MODE`, `ATLAS_SEARCH` | Optional: `hybrid` adds keyword search, `on` uses Atlas Vector Search |
 
 Deploying is described in [deploy/README.md](deploy/README.md).

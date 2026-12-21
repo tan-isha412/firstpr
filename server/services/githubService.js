@@ -228,8 +228,11 @@ async function getRepoFiles(repo)
             items.push(...sub.tree.map((i) => ({ ...i, path: `${dir.path}/${i.path}` })));
         }
     }
-    const paths = pickFiles(items.filter(isWanted).map((i) => i.path));
-    return { commitSha, paths };
+    const wanted = items.filter(isWanted);
+    const paths = pickFiles(wanted.map((i) => i.path));
+    // Day 23: each file's blob sha changes only when its content changes, so a refresh can skip the rest
+    const shas = Object.fromEntries(wanted.map((i) => [i.path, i.sha]));
+    return { commitSha, paths, shas };
 }
 async function fetchFileText(repo,path)
 {

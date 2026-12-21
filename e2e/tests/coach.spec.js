@@ -15,19 +15,19 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
 {
     await signIn('student');
     await openSavedIssue(page);
-    await expect(meter(page)).toHaveText('30');
+    await expect(meter(page)).toHaveText('20');
 
     // Explain
     await page.getByRole('button', { name: /Explain this issue/ }).click();
     await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();
     await expect(page.locator('.facts')).toContainText('easy');
-    await expect(meter(page)).toHaveText('29');
+    await expect(meter(page)).toHaveText('19');
 
     // First hint
     await page.getByRole('button', { name: /Show hint 1/ }).click();
     await expect(page.getByText('What happens when the count is exactly one?')).toBeVisible();
     await expect(page.getByRole('button', { name: /Show hint 2/ })).toBeVisible();
-    await expect(meter(page)).toHaveText('28');
+    await expect(meter(page)).toHaveText('18');
 
     // Chat: the answer streams in, the question box clears, and the page stays where it was
     const box = page.getByRole('textbox', { name: 'Ask about this issue' });
@@ -36,7 +36,7 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
     await expect(box).toHaveValue('');
     await expect(page.locator('.chat-log')).toContainText('Where do I start?');
     await expect(page.locator('.chat-log')).toContainText('add one for a single product.');
-    await expect(meter(page)).toHaveText('27');
+    await expect(meter(page)).toHaveText('17');
 
     // Everything is still there after a reload
     await page.reload();

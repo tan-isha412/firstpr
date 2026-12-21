@@ -4,6 +4,8 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { RepoIndex } = require('../models/RepoIndex');
 const SiteUsage = require('../models/SiteUsage');
+const { CodeChunk } = require('../models/CodeChunk');
+const { trimStorage } = require('../services/indexService');
 const { today } = require('../services/quotaService');
 const { claim, claimNextJob, processJob, checkForUpdates, budgetUsedUp } = require('../worker');
 
@@ -130,4 +132,28 @@ test("the worker stops reading repos once it has spent today's embedding budget"
     assert.equal(await budgetUsedUp(), false);
     await SiteUsage.create({ day: today(), kinds: { index: 600, search: 40 } });
     assert.equal(await budgetUsedUp(), true);
+});
+
+test('storage guard: over the limit, the code of the least-used repos goes first', async () =>
+{
+    process.env.MAX_STORED_CHUNKS = '12';
+    await CodeChunk.deleteMany({});
+    await RepoIndex.create([
+        { repo: 's/old', status: 'ready', chunkCount: 5, lastUsedAt: ago(60 * 24 * 10) },
+        { repo: 's/never', status: 'ready', chunkCount: 5 },                          // pre-indexed, never opened
+        { repo: 's/recent', status: 'ready', chunkCount: 5, lastUsedAt: ago(60) },
+        { repo: 's/just-read', status: 'ready', chunkCount: 5 },                      // the job that just finished
+        { repo: 's/queued', status: 'queued', chunkCount: 5, queuedAt: ago(1) },      // someone is waiting on it
+    ]);
+    const vector = new Array(768).fill(0);
+    for (const repo of ['s/old', 's/never', 's/recent', 's/just-read'])
+        await CodeChunk.insertMany(Array.from({ length: 5 }, (_, i) => ({ repo, path: `f${i}.js`, startLine: 1, endLine: 2, text: `${repo} ${i}`, embedding: vector })));
+    try
+    {
+        assert.deepEqual(await trimStorage('s/just-read'), ['s/never', 's/old']);    // 20 chunks → 10 (target 90% of 12)
+        assert.equal(await CodeChunk.countDocuments(), 10);
+        assert.deepEqual((await RepoIndex.find().sort({ repo: 1 })).map((r) => r.repo), ['s/just-read', 's/queued', 's/recent']);
+        assert.deepEqual(await trimStorage('s/just-read'), []);                       // under the limit: nothing to do
+    }
+    finally { delete process.env.MAX_STORED_CHUNKS; }
 });
