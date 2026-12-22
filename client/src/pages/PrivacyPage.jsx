@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 
-const REPO = 'https://github.com/tan-isha412/firstpr';
+const CONTACT = import.meta.env.VITE_CONTACT_EMAIL;   // optional, set in Vercel
 
 // Plain-language privacy notice. Keep it true: update it whenever what FirstPR stores or sends changes.
 export default function PrivacyPage()
@@ -39,7 +39,8 @@ export default function PrivacyPage()
             <p>You need to be 18 or older. Google's terms for the Gemini API, which FirstPR uses, require it.</p>
 
             <h2>Questions</h2>
-            <p>FirstPR is a student project. <a href={`${REPO}/issues/new`} target="_blank" rel="noreferrer">Open an issue on GitHub</a> for any question about your data.</p>
+            <p>FirstPR is a student project. You can delete everything it keeps about you at any time: My issues → Delete my account.</p>
+            {CONTACT && <p>For any other question about your data, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>}
             <p className="meta">Last updated 21 December 2026.</p>
         </article>
     );
