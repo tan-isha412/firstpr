@@ -49,6 +49,72 @@ describe('feed', () =>
         assert.equal(broken.body.issues.length, 3);
     });
 
+    // With a GitHub token the feed uses one GraphQL search: stars and claim flags come with it.
+    // 'java' is used only here. 150 issues: every 3rd repo has 5 stars, every 5th has 2000.
+    const node = (i, comments = []) => ({
+        databaseId: 8000 + i, number: i, title: `Java issue ${i}`, url: `https://github.com/jv/r${i}/issues/${i}`,
+        updatedAt: new Date(Date.now() - i * 60e3).toISOString(), labels: { nodes: [{ name: 'good first issue' }] },
+        repository: { nameWithOwner: `jv/r${i}`, stargazerCount: i % 5 === 0 ? 2000 : i % 3 === 0 ? 5 : 50 },
+        comments: { totalCount: comments.length, nodes: comments },
+    });
+    const ask = (days) => [{ body: 'Can I work on this?', createdAt: new Date(Date.now() - days * 86400e3).toISOString(), authorAssociation: 'NONE', author: { login: 'someone' } }];
+    github.gqlFeed.java = Array.from({ length: 150 }, (_, i) => node(i + 1, i + 1 === 2 ? ask(1) : i + 1 === 4 ? ask(30) : []));
+    async function withToken(fn)
+    {
+        process.env.GITHUB_API_TOKEN = 'test-token';
+        try { return await fn(); }
+        finally { process.env.GITHUB_API_TOKEN = ''; }
+    }
+
+    test('with a token: stars and claims come with each issue, and tiny repos are left out by default', () => withToken(async () =>
+    {
+        const cookie = cookieFor(await makeUser());
+        const res = await request(app).get('/api/issues/feed?language=java').set('Cookie', cookie).expect(200);
+        assert.equal(res.body.issues.length, 20);
+        assert.ok(res.body.issues.every((i) => i.stars >= 10), 'no repo under 10 stars');
+        assert.equal(res.body.hasMore, true);
+        const fresh = res.body.issues.find((i) => i.number === 2);
+        const stale = res.body.issues.find((i) => i.number === 4);
+        assert.equal(fresh.claim.stale, false);
+        assert.equal(stale.claim.stale, true);
+        assert.equal(JSON.stringify(res.body).includes('Can I work on this'), false, 'comment text stays on the server');
+        // in a page, issues nobody asked for come first, then stale claims, then fresh ones
+        assert.equal(res.body.issues.at(-1).number, 2);
+        assert.equal(res.body.issues.at(-2).number, 4);
+    }));
+
+    test('with a token: 1k+ stars, hiding claimed issues, and one shared GitHub read per language', () => withToken(async () =>
+    {
+        const cookie = cookieFor(await makeUser());
+        const callsBefore = github.gqlCalls;
+        const big = await request(app).get('/api/issues/feed?language=java&stars=1000').set('Cookie', cookie).expect(200);
+        assert.equal(big.body.issues.length, 20);
+        assert.ok(big.body.issues.every((i) => i.stars >= 1000));
+        const page2 = await request(app).get('/api/issues/feed?language=java&stars=1000&page=2').set('Cookie', cookie).expect(200);
+        assert.equal(page2.body.issues.length, 10);     // 30 of the 150 have 2000 stars
+        assert.equal(page2.body.hasMore, false);
+        const hidden = await request(app).get('/api/issues/feed?language=java&hideClaimed=1').set('Cookie', cookie).expect(200);
+        assert.equal(hidden.body.issues.some((i) => i.number === 2), false, 'a fresh claim is hidden');
+        assert.equal(hidden.body.issues.some((i) => i.number === 4), true, 'a stale claim stays');
+        assert.ok(github.gqlCalls - callsBefore <= 1, 'the pool from the first test is reused, plus at most one more batch');
+        await request(app).get('/api/issues/feed?language=java&stars=7').set('Cookie', cookie).expect(400);
+        await request(app).get('/api/issues/feed?language=java&hideClaimed=yes').set('Cookie', cookie).expect(400);
+    }));
+
+    test('a rejected GitHub token falls back to the plain search instead of breaking the feed', async () =>
+    {
+        process.env.GITHUB_API_TOKEN = 'revoked-token';
+        try
+        {
+            // 'typescript' is used only here
+            github.feed.typescript = github.feed.go;
+            const res = await request(app).get('/api/issues/feed?language=typescript').set('Cookie', cookieFor(await makeUser())).expect(200);
+            assert.equal(res.body.issues.length, 5);
+            assert.equal(res.body.issues[0].stars, null);
+        }
+        finally { process.env.GITHUB_API_TOKEN = ''; }
+    });
+
     test('a saved issue by id needs sign-in', async () =>
     {
         await request(app).get(`/api/issues/${new mongoose.Types.ObjectId()}`).expect(401);

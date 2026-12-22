@@ -45,6 +45,8 @@ const schemas = {
     feed: z.object({
         language: z.enum(FEED_LANGUAGES).optional(),
         page: z.string().regex(/^\d{1,2}$/, 'must be a number').optional(),
+        stars: z.enum(['10', '100', '1000']).optional(),
+        hideClaimed: z.enum(['0', '1']).optional(),
     }),
     repoBody: z.object({ repo: repoName }).strict(),
     repoQuery: z.object({ repo: repoName }),

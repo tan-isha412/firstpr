@@ -292,6 +292,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .lang-tab .pref-dot { display: inline-block; width: 5px; height: 5px; margin-left: 6px; border-radius: 50%; background: var(--marker); vertical-align: middle; }
 
+.feed-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+.star-filter { display: flex; gap: var(--s1); }
+.filter-chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 var(--s3);
+  border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface);
+  font-size: var(--t-sm); font-weight: 540; color: var(--ink-2); cursor: pointer;
+}
+.filter-chip:hover { border-color: var(--ink-3); color: var(--ink); }
+.filter-chip[aria-pressed='true'] { background: var(--btn-bg); border-color: var(--btn-bg); color: var(--btn-fg); }
+.check { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--t-sm); color: var(--ink-2); cursor: pointer; }
+.check input { width: 16px; height: 16px; accent-color: var(--ink); }
+.claim-note {
+  display: flex; align-items: flex-start; gap: 6px; margin-top: 10px; padding: 6px 10px; max-width: 62ch;
+  border: 1px solid var(--warn-line); border-radius: var(--r1); background: var(--warn-soft);
+  font-size: var(--t-sm); color: var(--warn-ink);
+}
+.claim-note svg { flex: none; margin-top: 3px; }
+.claim-note[data-stale='true'] { border-color: var(--line); background: transparent; color: var(--ink-3); }
+
 .issue-list { list-style: none; }
 .issue-row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s5); align-items: start;
@@ -313,7 +332,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .issue-action { display: grid; justify-items: end; gap: var(--s2); padding-top: 2px; }
 .issue-action .error-text { max-width: 26ch; text-align: right; }
 .saved-link { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-sm); font-weight: 560; color: var(--ok-ink); text-decoration: none; min-height: 32px; }
-.saved-link:hover { text-decoration: underline; }
+.task-open { justify-self: start; }
 .load-more { display: flex; justify-content: center; margin-top: var(--s6); }
 .load-more-error { text-align: center; margin-top: var(--s3); }
 .feed-title { font-size: var(--t-xl); scroll-margin-top: 80px; }

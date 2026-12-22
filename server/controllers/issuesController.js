@@ -106,10 +106,12 @@ async function getFeed(req,res,next)
         // Signed out: a short preview, so FirstPR isn't a free issue browser. The full feed needs sign-in.
         if (!req.user && pageNum > 1)
             return res.status(401).json({ message: 'Sign in to see more issues' });
-        const { issues, totalCount } = await searchGoodFirstIssue({ language, page: pageNum });
+        // stars: 10 (default, drops empty/spam repos), 100 or 1000. hideClaimed: leave out issues someone asked for.
+        const minStars = Number(req.query.stars ?? 10);
+        const hideClaimed = req.query.hideClaimed === '1';
+        const { issues, hasMore } = await searchGoodFirstIssue({ language, page: pageNum, minStars, hideClaimed });
         if (!req.user)
             return res.status(200).json({ issues: issues.slice(0, PREVIEW_SIZE), page: 1, hasMore: false, preview: true });
-        const hasMore = pageNum * 20 < totalCount && pageNum < 10;
         return res.status(200).json({ issues, page: pageNum, hasMore });
     }
     catch(error)

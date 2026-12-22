@@ -7,7 +7,7 @@ const fromServer = (name) => require(path.join(SERVER, 'node_modules', name));
 Object.assign(process.env, {
     NODE_ENV: 'test',
     JWT_SECRET: 'e2e-only-secret-that-is-at-least-32-characters-long',
-    GEMINI_API_KEY: 'fake', GEMINI_MODEL: 'fake', GITHUB_API_TOKEN: '',
+    GEMINI_API_KEY: 'fake', GEMINI_MODEL: 'fake', GITHUB_API_TOKEN: 'e2e-fake-token',
     CLIENT_URL: 'http://localhost:5174', AI_RATE_LIMIT: '1000', API_RATE_LIMIT: '100000', SEARCH_MODE: 'vector',
     MONGO_URI: process.env.E2E_MONGO_URI || 'mongodb://127.0.0.1:27017/firstpr_e2e',
 });
@@ -22,6 +22,7 @@ const FEED = {
         ['acme/storefront', 91, 'Add a loading state to the checkout button', ['enhancement', 'good first issue'], 0],
         ['docs-co/handbook', 12, 'Typo in the contributing guide: "recieve"', ['documentation', 'good first issue'], 1],
         ['acme/storefront', 97, 'Sort order resets after a page refresh', ['bug', 'good first issue'], 0],
+        ['someone/tiny-test-repo', 1, 'Fix the README of a brand-new repo', ['good first issue'], 0],
     ],
     python: [
         ['pyfolk/clihelper', 204, 'Help text for a hidden option still shows in usage', ['bug', 'good first issue'], 4],
@@ -29,11 +30,28 @@ const FEED = {
     ],
 };
 const ALL = Object.values(FEED).flat();
+const STARS = { 'acme/storefront': 1240, 'docs-co/handbook': 45, 'pyfolk/clihelper': 310, 'someone/tiny-test-repo': 2 };
+// Comments that make FirstPR flag an issue as asked for: #91 fresh, #12 three weeks old
+const CLAIMS = { 'acme/storefront#91': 1, 'docs-co/handbook#12': 21 };
 const issueId = (repo, number) => 900000 + ALL.findIndex(([r, n]) => r === repo && n === number);
-globalThis.fetch = async (input) =>
+globalThis.fetch = async (input, init) =>
 {
     const url = new URL(typeof input === 'string' ? input : input.url);
     let m;
+    if (url.hostname === 'api.github.com' && url.pathname === '/graphql')
+    {
+        const { variables } = JSON.parse(init?.body ?? '{}');
+        const language = (variables.q.match(/language:(\w+)/) || [])[1];
+        const nodes = (FEED[language] ?? []).map(([repo, number, title, labels, comments], i) =>
+        {
+            const days = CLAIMS[`${repo}#${number}`];
+            const nodesC = days ? [{ body: 'Hi, can I work on this?', createdAt: new Date(Date.now() - days * 86400e3).toISOString(), authorAssociation: 'NONE', author: { login: 'eager-dev' } }] : [];
+            return { databaseId: issueId(repo, number), number, title, url: `https://github.com/${repo}/issues/${number}`,
+                updatedAt: new Date(Date.now() - (i + 1) * 3 * 3600e3).toISOString(), labels: { nodes: labels.map((name) => ({ name })) },
+                repository: { nameWithOwner: repo, stargazerCount: STARS[repo] }, comments: { totalCount: comments, nodes: nodesC } };
+        });
+        return json({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } });
+    }
     if (url.hostname === 'api.github.com' && url.pathname === '/search/issues')
     {
         const language = (url.searchParams.get('q').match(/language:(\w+)/) || [])[1];

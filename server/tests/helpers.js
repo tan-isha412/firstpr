@@ -133,6 +133,8 @@ const github = {
     timelines: new Map(),    // 'owner/repo#1' → timeline events
     trees: new Map(),        // 'owner/repo'   → { sha, files: { path: text } }
     feed: {},                // language → search results (issues as GitHub sends them)
+    gqlFeed: {},             // language → GraphQL search nodes (issues with stars and comments)
+    gqlCalls: 0,
     profile: { id: 4242, login: 'octo-tester', avatar_url: 'https://avatars.githubusercontent.com/u/4242', email: 'octo@example.com' },
     calls: 0,
     addIssue({ repo = 'acme/widgets', number = 1, title = 'Search ignores capital letters', body = 'Searching "Apple" does not find "apple".', id, pullRequest = false } = {})
@@ -149,7 +151,7 @@ const github = {
     },
 };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-globalThis.fetch = async (input) =>
+globalThis.fetch = async (input, init) =>
 {
     const url = new URL(typeof input === 'string' ? input : input.url);
     github.calls += 1;
@@ -158,6 +160,17 @@ globalThis.fetch = async (input) =>
         return json({ access_token: 'fake-oauth-token' });
     if (url.hostname === 'api.github.com' && url.pathname === '/user')
         return json(github.profile);
+    if (url.hostname === 'api.github.com' && url.pathname === '/graphql')
+    {
+        github.gqlCalls += 1;
+        if (init?.headers?.Authorization === 'Bearer revoked-token') return json({ message: 'Bad credentials' }, 401);
+        const { variables } = JSON.parse(init?.body ?? "{}");
+        const language = (variables.q.match(/language:(\w+)/) || [])[1];
+        const all = github.gqlFeed[language] ?? [];
+        const start = variables.after ? Number(variables.after) : 0;
+        const nodes = all.slice(start, start + 100);
+        return json({ data: { search: { pageInfo: { hasNextPage: start + 100 < all.length, endCursor: String(start + 100) }, nodes } } });
+    }
     if (url.hostname === 'api.github.com')
     {
         if ((m = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/timeline$/)))

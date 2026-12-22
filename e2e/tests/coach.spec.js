@@ -5,8 +5,7 @@ async function openSavedIssue(page)
     await page.goto('/');
     const row = page.getByRole('listitem').filter({ hasText: 'Cart badge says' });
     await row.getByRole('button', { name: 'Save' }).click();
-    await row.getByRole('link', { name: 'Saved' }).click();
-    await page.getByRole('link', { name: /Cart badge says/ }).click();
+    await row.getByRole('link', { name: 'Get started' }).click();   // straight to the issue's page
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Cart badge says');
 }
 const meter = (page) => page.locator('.ai-meter strong');
