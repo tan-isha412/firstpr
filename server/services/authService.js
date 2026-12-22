@@ -1,7 +1,9 @@
 const httpError = require('../utils/httpError');
 const jwt = require('jsonwebtoken'); 
 
-function getGithubLoginUrl(state)
+// pickAccount: after a logout, GitHub shows its account picker (prompt=select_account) instead of
+// signing straight back in to the account that's still signed in to github.com in this browser.
+function getGithubLoginUrl(state, { pickAccount = false } = {})
 {
     if(!state)
         throw httpError(500, 'state is required for GitHub login');
@@ -10,6 +12,7 @@ function getGithubLoginUrl(state)
     const uri=process.env.GITHUB_CALLBACK_URL; 
     // No scope: GitHub then shares only the public profile (id, login, avatar). FirstPR needs nothing else.
     const params=new URLSearchParams({client_id:id,redirect_uri:uri,state:state});
+    if (pickAccount) params.set('prompt', 'select_account');
     const url=`https://github.com/login/oauth/authorize?${params}`; 
     return url;
 }

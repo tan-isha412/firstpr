@@ -1,3 +1,4 @@
+const { randomUUID } = require('crypto');
 // FirstPR indexing worker: takes jobs from the queue (RepoIndex docs with status 'queued') one at a time.
 // Run with: npm run worker   (in production: its own container, same image as the API)
 require('dotenv').config();                                  //load .env before anything reads process.env
@@ -56,7 +57,9 @@ function claim(extra)
             { status: 'queued',   queuedAt:    { $lte: now } },        // waiting and due
             { status: 'indexing', lockedUntil: { $lt: now } },         // a dead worker's job
         ] },
-        { $set: { status: 'indexing', lockedUntil: minutesFromNow(15) }, $inc: { attempts: 1 } },  // FIX: in15min() didn't exist
+        // lockId = a fencing token. A worker that paused past its lease (and lost the job to another one)
+        // still has the old lockId, so its later writes match nothing and change nothing.
+        { $set: { status: 'indexing', lockedUntil: minutesFromNow(15), lockId: randomUUID() }, $inc: { attempts: 1 } },
         { sort: { queuedAt: 1 }, returnDocument: 'after' }             // oldest first
     );
     //removed res.save(): findOneAndUpdate already saved, and res is null when the queue is empty (crash)
@@ -70,34 +73,55 @@ async function claimNextJob()
 // run = the indexing function. Tests pass a fake one (Day 18); the worker uses the real runIndexJob.
 async function processJob(job, run = runIndexJob)        // job = the doc claimNextJob returned
 {
-    const heartbeat = setInterval(() =>                 // extend the lease every 2 min while working
-        RepoIndex.updateOne({ _id: job._id }, { lockedUntil: minutesFromNow(15) }).catch(() => {}),
-        2 * 60 * 1000);
+    const mine = { _id: job._id, lockId: job.lockId };      // every write below matches only while this claim owns the job
+    let lost = false;
+    const lostJob = () => { lost = true; console.warn(`lost the lease on ${job.repo}, another worker has it now: stopping without writing`); };
+    // Before the indexer writes chunks: does this claim still own the job? Throws if not, so a stale
+    // worker never inserts or deletes chunks (or spends more Gemini calls) after someone else took over.
+    const stillOwns = async () =>
+    {
+        if (lost || !(await RepoIndex.exists({ ...mine, status: 'indexing' })))
+        {
+            lost = true;
+            throw Object.assign(new Error('lease lost'), { leaseLost: true });
+        }
+    };
+    const heartbeat = setInterval(async () =>           // extend the lease every 2 min while working
+    {
+        try
+        {
+            const r = await RepoIndex.updateOne({ ...mine, status: 'indexing' }, { lockedUntil: minutesFromNow(15) });
+            if (r.matchedCount === 0 && !lost) lostJob();
+        }
+        catch { /* try again next time */ }
+    }, 2 * 60 * 1000);
     const started = Date.now();
     try
     {
-        const { embedded, ...result } = await run(job.repo);
-        await RepoIndex.updateOne({ _id: job._id }, {
-            status: 'ready', ...result, attempts: 0, error: null, lockedUntil: null, lastCheckedAt: new Date(),
+        const { embedded, ...result } = await run(job.repo, stillOwns);
+        const done = await RepoIndex.updateOne(mine, {
+            status: 'ready', ...result, attempts: 0, error: null, lockedUntil: null, lockId: null, lastCheckedAt: new Date(),
         });
+        if (done.matchedCount === 0) return lostJob();
         console.log(`indexed ${job.repo} in ${Math.round((Date.now() - started) / 1000)} s, ${result.chunkCount} chunks, ${embedded ?? '?'} newly embedded (source=${job.source})`);
         await trimStorage(job.repo);
     }
     catch (err)
     {
+        if (err.leaseLost || lost) return lostJob();
         if (err.quotaResetAt)                           // Day 23: Gemini's daily limit is used up: wait for the reset,
         {                                               // without using up one of the job's 3 attempts
-            await RepoIndex.updateOne({ _id: job._id }, {
-                status: 'queued', queuedAt: err.quotaResetAt, lockedUntil: null, error: err.message, $inc: { attempts: -1 },
+            await RepoIndex.updateOne(mine, {
+                status: 'queued', queuedAt: err.quotaResetAt, lockedUntil: null, lockId: null, error: err.message, $inc: { attempts: -1 },
             });
             pausedUntil = err.quotaResetAt.getTime();
             console.warn(`index paused until ${err.quotaResetAt.toISOString()}: ${err.message}. ${job.repo} waits in the queue`);
             return;
         }
         const retry = err.retryable !== false && job.attempts < 3;
-        await RepoIndex.updateOne({ _id: job._id }, retry
-            ? { status: 'queued', queuedAt: minutesFromNow(2 ** job.attempts), lockedUntil: null, error: err.message }
-            : { status: 'failed', lockedUntil: null, error: err.message });
+        await RepoIndex.updateOne(mine, retry
+            ? { status: 'queued', queuedAt: minutesFromNow(2 ** job.attempts), lockedUntil: null, lockId: null, error: err.message }
+            : { status: 'failed', lockedUntil: null, lockId: null, error: err.message });
         console.error(`index failed ${job.repo} (attempt ${job.attempts}): ${err.message}${retry ? ', will retry' : ''}`);
     }
     finally
@@ -153,8 +177,8 @@ async function shutdown()
     stopping = true;
     if (currentJob)
     {
-        await RepoIndex.updateOne({ _id: currentJob._id, status: 'indexing' },
-            { status: 'queued', queuedAt: new Date(), lockedUntil: null, $inc: { attempts: -1 } });
+        await RepoIndex.updateOne({ _id: currentJob._id, lockId: currentJob.lockId, status: 'indexing' },
+            { status: 'queued', queuedAt: new Date(), lockedUntil: null, lockId: null, $inc: { attempts: -1 } });
         console.log(`worker stopping: put ${currentJob.repo} back in the queue`);
     }
     await mongoose.disconnect();

@@ -18,7 +18,10 @@ function githubLogin(req,res)
     res.cookie('oauth_state',state,{
         httpOnly:true,sameSite:'lax',maxAge:10*60*1000
     });
-    res.redirect(getGithubLoginUrl(state));
+    // Logged out before? Let them choose which GitHub account to use this time (see logout)
+    const pickAccount = req.cookies.pick_account === '1' || req.query.switch === '1';
+    res.clearCookie('pick_account');
+    res.redirect(getGithubLoginUrl(state, { pickAccount }));
 }
 
 async function githubCallback(req,res,next)
@@ -82,22 +85,9 @@ function logout(req,res)
     secure: process.env.NODE_ENV === 'production'
   });
 
+  // The next sign-in shows GitHub's account picker, so someone can come back with a different account
+  res.cookie('pick_account', '1', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 30 * 24 * 60 * 60 * 1000 });
   res.status(200).json({ message: 'Logged out successfully' });
 }
 
-// DELETE /api/auth/me: removes the account and everything saved for it (saved issues, hints, chats).
-// Explanations and code indexes are about public issues and repos, shared by everyone, so they stay.
-async function deleteMe(req, res)
-{
-    const user = req.user;
-    if (user.aiUsage?.day === today() && user.aiUsage.count > 0)
-        await UsageHold.updateOne({ githubID: user.githubID },
-            { day: user.aiUsage.day, count: user.aiUsage.count, expiresAt: new Date(Date.now() + 36 * 60 * 60 * 1000) },
-            { upsert: true });
-    await Contribution.deleteMany({ user: user._id });
-    await User.deleteOne({ _id: user._id });
-    res.clearCookie('token', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production' });
-    res.status(204).end();
-}
-
-module.exports={githubLogin,githubCallback,getMe,updateMe,logout,deleteMe};
+module.exports={githubLogin,githubCallback,getMe,updateMe,logout};

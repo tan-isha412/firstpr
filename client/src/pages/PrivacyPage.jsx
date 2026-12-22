@@ -28,20 +28,22 @@ export default function PrivacyPage()
             <p>FirstPR has no ads and no analytics or tracking scripts, and it never sells or shares your data.</p>
 
             <h2>Cookies and logs</h2>
-            <p>One cookie keeps you signed in for 7 days, and a second one lasts 10 minutes while you sign in with GitHub. There are no other cookies.</p>
+            <p>One cookie keeps you signed in for 7 days, and a second one lasts 10 minutes while you sign in with GitHub. After you log out, a third one (30 days) makes the next sign-in ask which GitHub account to use. There are no other cookies.</p>
             <p>The server logs each request (the page, the time, your user ID and your IP address) to catch errors and abuse. Logs are deleted after 30 days.</p>
 
             <h2>Deleting your data</h2>
-            <p>Go to <Link to="/my">My issues</Link> and choose <strong>Delete my account</strong> at the bottom. Your account, saved issues, hints and chats are removed right away. Only today's count of AI uses is kept until midnight (India time), so that deleting can't reset the daily limit.</p>
+            <p>You can remove any saved issue, with its hints and chat, from <Link to="/my">My issues</Link>.{CONTACT
+                ? <> To have your whole account removed, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a> and it's done within 7 days.</>
+                : null}</p>
             <p>To also remove FirstPR from your GitHub account, open GitHub's <a href="https://github.com/settings/applications" target="_blank" rel="noreferrer">Settings → Applications</a> and revoke it.</p>
 
             <h2>Who can use FirstPR</h2>
             <p>You need to be 18 or older. Google's terms for the Gemini API, which FirstPR uses, require it.</p>
 
             <h2>Questions</h2>
-            <p>FirstPR is a student project. You can delete everything it keeps about you at any time: My issues → Delete my account.</p>
+            <p>FirstPR is a student project.</p>
             {CONTACT && <p>For any other question about your data, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>}
-            <p className="meta">Last updated 21 December 2026.</p>
+            <p className="meta">Last updated 22 December 2026.</p>
         </article>
     );
 }

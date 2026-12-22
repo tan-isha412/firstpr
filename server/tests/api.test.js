@@ -54,7 +54,9 @@ describe('feed', () =>
     const node = (i, comments = []) => ({
         databaseId: 8000 + i, number: i, title: `Java issue ${i}`, url: `https://github.com/jv/r${i}/issues/${i}`,
         updatedAt: new Date(Date.now() - i * 60e3).toISOString(), labels: { nodes: [{ name: 'good first issue' }] },
-        repository: { nameWithOwner: `jv/r${i}`, stargazerCount: i % 5 === 0 ? 2000 : i % 3 === 0 ? 5 : 50 },
+        // every 7th repo is quiet (last merge 200 days ago), the rest merged an outside PR 3 days ago
+        repository: { nameWithOwner: `jv/r${i}`, stargazerCount: i % 5 === 0 ? 2000 : i % 3 === 0 ? 5 : 50,
+            pullRequests: { nodes: [{ mergedAt: new Date(Date.now() - (i % 7 === 0 ? 200 : 3) * 86400e3).toISOString(), authorAssociation: 'CONTRIBUTOR' }] } },
         comments: { totalCount: comments.length, nodes: comments },
     });
     const ask = (days) => [{ body: 'Can I work on this?', createdAt: new Date(Date.now() - days * 86400e3).toISOString(), authorAssociation: 'NONE', author: { login: 'someone' } }];
@@ -99,6 +101,21 @@ describe('feed', () =>
         assert.ok(github.gqlCalls - callsBefore <= 1, 'the pool from the first test is reused, plus at most one more batch');
         await request(app).get('/api/issues/feed?language=java&stars=7').set('Cookie', cookie).expect(400);
         await request(app).get('/api/issues/feed?language=java&hideClaimed=yes').set('Cookie', cookie).expect(400);
+    }));
+
+    test('with a token: each repo says if maintainers are active, and quiet repos can be hidden', () => withToken(async () =>
+    {
+        const cookie = cookieFor(await makeUser());
+        const all = await request(app).get('/api/issues/feed?language=java').set('Cookie', cookie).expect(200);
+        const quiet = all.body.issues.find((i) => i.number % 7 === 0);
+        const active = all.body.issues.find((i) => i.number === 1);
+        assert.equal(quiet.activity.level, 'quiet');
+        assert.equal(active.activity.level, 'active');
+        assert.equal(active.activity.outsideMerged, 1);
+        const hidden = await request(app).get('/api/issues/feed?language=java&hideQuiet=1').set('Cookie', cookie).expect(200);
+        assert.equal(hidden.body.issues.length, 20);
+        assert.ok(hidden.body.issues.every((i) => i.activity.level !== 'quiet'));
+        await request(app).get('/api/issues/feed?language=java&hideQuiet=true').set('Cookie', cookie).expect(400);
     }));
 
     test('a rejected GitHub token falls back to the plain search instead of breaking the feed', async () =>

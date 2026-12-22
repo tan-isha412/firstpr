@@ -7,6 +7,19 @@ import { timeAgo } from '../utils/timeAgo';
 import { Inline } from '../utils/richText';
 
 const MAX_TAGS = 3;
+// Maintainer activity from the repo's recent merges (server/utils/activity.js): plain words, no score
+const ACTIVITY = {
+    active: { label: 'Maintainers active', tip: 'A pull request was merged in the last month' },
+    slow:   { label: 'Slow reviews',       tip: 'Last merge 1 to 4 months ago: a review may take a while' },
+    quiet:  { label: 'Quiet repo',         tip: 'No pull request merged in 4 months: yours may not get reviewed' },
+};
+function activityTitle(a)
+{
+    const parts = [ACTIVITY[a.level].tip];
+    if (a.lastMergedAt) parts.push(`last merge ${timeAgo(a.lastMergedAt)}`);
+    if (a.recentMerged) parts.push(`${a.outsideMerged} of the last ${a.recentMerged} merges were from outside contributors`);
+    return parts.join(', ');
+}
 const compact = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '')}k` : String(n));
 const HIDDEN_LABELS = new Set(['good first issue', 'good-first-issue']);   // every issue in the feed has it
 
@@ -83,6 +96,11 @@ export default function IssueCard({ issue, savedId })
                 )}
                 <div className="issue-meta">
                     {issue.stars != null && <span title={`${issue.stars} stars on GitHub`}><Star size={14} aria-hidden="true" /> {compact(issue.stars)}</span>}
+                    {issue.activity && (
+                        <span className="activity" data-level={issue.activity.level} title={activityTitle(issue.activity)}>
+                            <span className="activity-dot" aria-hidden="true" /> {ACTIVITY[issue.activity.level].label}
+                        </span>
+                    )}
                     <span><Clock size={14} aria-hidden="true" /> Updated {timeAgo(issue.updatedAt)}</span>
                     <span><MessageSquare size={14} aria-hidden="true" /> {issue.comments} {issue.comments === 1 ? 'comment' : 'comments'}</span>
                 </div>

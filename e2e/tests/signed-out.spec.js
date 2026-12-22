@@ -47,6 +47,18 @@ test('signed in: claimed issues are flagged, and star and claim filters work', a
     await expect(page.getByText('Cart badge says')).toBeVisible();                  // 1240 stars
 });
 
+test('signed in: each repo shows if its maintainers are active, and quiet repos can be hidden', async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await page.goto('/');
+    await expect(page.getByRole('listitem').filter({ hasText: 'Cart badge says' }).getByText('Maintainers active')).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'Typo in the contributing guide' }).getByText('Quiet repo')).toBeVisible();
+
+    await page.getByLabel('Hide quiet repos').check();
+    await expect(page.getByText('Typo in the contributing guide')).toHaveCount(0);  // no merge in 300 days
+    await expect(page.getByText('Cart badge says')).toBeVisible();
+});
+
 test('the privacy page is linked from the footer', async ({ page }) =>
 {
     await page.goto('/');
