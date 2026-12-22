@@ -196,7 +196,8 @@ export default function CoachPage()
 
     function applyStatus(s)
     {
-        setRepoInfo(s);
+        // a job parked until Gemini's daily limit resets has its start time in the future
+        setRepoInfo({ ...s, parkedUntil: s.queuedAt && new Date(s.queuedAt) > Date.now() ? s.queuedAt : null });
         if (s.status === 'failed') setFilesError(s.error || 'Could not read this repository');
         setRepoStatus(s.status);
     }
@@ -405,7 +406,10 @@ export default function CoachPage()
                         )}
                         {repoStatus === 'queued' && repoInfo?.source === 'user' && (
                             <p className="queue-state"><Clock size={15} aria-hidden="true" />
-                                <span>In line, number {repoInfo.position ?? 1}. It starts by itself and takes 1 to 5 minutes. Keep reading meanwhile.</span></p>
+                                <span>{repoInfo.parkedUntil
+                                    // parked: Gemini's free daily limit for reading code is used up until it resets
+                                    ? <>Waiting for today's free limit for reading code to reset at {new Date(repoInfo.parkedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. It starts by itself then. Explanations, hints and chat work meanwhile.</>
+                                    : <>In line, number {repoInfo.position ?? 1}. It starts by itself and takes a few minutes, longer for big repositories. Keep reading meanwhile.</>}</span></p>
                         )}
                         {repoStatus === 'queued' && repoInfo?.source !== 'user' && (
                             <>
@@ -415,7 +419,7 @@ export default function CoachPage()
                         )}
                         {repoStatus === 'indexing' && (
                             <p className="queue-state"><LoaderCircle size={15} className="spin" aria-hidden="true" />
-                                <span>Reading the repository. This takes 1 to 5 minutes the first time.</span></p>
+                                <span>Reading the repository. This takes a few minutes the first time, longer for big repositories.</span></p>
                         )}
                         {repoStatus === 'ready' && repoInfo?.updating && (
                             <p className="meta">The repository changed. FirstPR is reading the new version; these results are from the previous one.</p>
