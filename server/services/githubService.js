@@ -1,4 +1,5 @@
 const httpError = require('../utils/httpError');   // already there
+const { findClaim } = require('../utils/claims');
 const feedCache = new Map();
 const FEED_TTL_MS = 10 * 60 * 1000;
 const FEED_LANGUAGES = ['javascript', 'typescript', 'python', 'java', 'go'];
@@ -96,28 +97,31 @@ async function fetchIssue(url)                   //creates a request to github A
   };
 }
 
-async function searchGoodFirstIssue({ language, page })
+const PAGE_SIZE = 20;
+const STAR_LEVELS = [10, 100, 1000];   // the feed's star filters; 10+ is the default and drops empty/spam repos
+const GRAPHQL_BATCH = 100;             // issues per GitHub GraphQL search call (its maximum)
+const MAX_BATCHES = 5;                 // per language per cache window: at most 500 issues read
+const rejected = { token: null, until: 0 };   // after GitHub rejects a token, use the plain search for a while
+
+function feedQuery(language)
 {
-  const key = `${language}:${page}`;
+  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return `is:issue is:open label:"good first issue" language:${language} no:assignee -linked:pr archived:false updated:>=${since}`;
+}
+
+// Without a token (local dev, tests): GitHub's REST search. No stars and no claim check there.
+async function searchRest({ language, page })
+{
+  const key = `rest:${language}:${page}`;
   const hit = feedCache.get(key);
   if (hit && hit.expiresAt > Date.now())
     return hit.data;
-  // 2. Build the search
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const q = `is:issue is:open label:"good first issue" language:${language} no:assignee -linked:pr archived:false updated:>=${since}`;
-  const params = new URLSearchParams({ q, sort: 'updated', order: 'desc', per_page: '20', page: String(page) });
-  const url = `https://api.github.com/search/issues?${params}`;
-
-  // 3-4. Call GitHub (shared headers + 8 s timeout, see githubFetch)
-  const res = await githubFetch(url);
-
-  // 5. GitHub answered with an error status → fetch doesn't throw, so check it
+  const params = new URLSearchParams({ q: feedQuery(language), sort: 'updated', order: 'desc', per_page: String(PAGE_SIZE), page: String(page) });
+  const res = await githubFetch(`https://api.github.com/search/issues?${params}`);
   if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0')
     throw httpError(503, 'GitHub rate limit reached, try again shortly');
   else if (!res.ok)
     throw httpError(502, 'GitHub API error');
-
-  // 6. Keep only the fields the app needs
   const data = await res.json();
   const issues = data.items.map((item) => ({
     githubIssueID: String(item.id),
@@ -128,12 +132,116 @@ async function searchGoodFirstIssue({ language, page })
     url: item.html_url,
     comments: item.comments,
     updatedAt: item.updated_at,
+    stars: null,
+    claim: null,
   }));
-
-  // 7. Save in the cache, then return
-  const result = { issues, totalCount: data.total_count };
+  const result = { issues, hasMore: page * PAGE_SIZE < data.total_count && page < 10 };
   feedCache.set(key, { data: result, expiresAt: Date.now() + FEED_TTL_MS });
   return result;
+}
+
+// With a token: one GraphQL search returns each issue with its repo's stars and latest comments.
+// The issue search has no stars filter, so FirstPR reads up to 500 issues and filters them itself.
+const SEARCH_GQL = `query($q: String!, $after: String) {
+  search(type: ISSUE, query: $q, first: ${GRAPHQL_BATCH}, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on Issue {
+      databaseId number title url updatedAt
+      labels(first: 10) { nodes { name } }
+      repository { nameWithOwner stargazerCount }
+      comments(last: 8) { totalCount nodes { body createdAt authorAssociation author { login } } }
+    } }
+  }
+}`;
+
+async function graphqlBatch(language, after)
+{
+  let res;
+  try
+  {
+    res = await fetch('https://api.github.com/graphql', {
+      method: 'POST',
+      headers: { ...githubHeaders(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: SEARCH_GQL, variables: { q: feedQuery(language), after } }),
+      signal: AbortSignal.timeout(10000),
+    });
+  }
+  catch (err)
+  {
+    throw httpError(err.name === 'TimeoutError' ? 504 : 502, err.name === 'TimeoutError' ? 'GitHub took too long to respond' : 'Could not reach GitHub');
+  }
+  if (res.status === 401)
+    throw Object.assign(httpError(502, 'GitHub token rejected'), { badToken: true });
+  const data = res.ok ? await res.json().catch(() => null) : null;
+  const errors = data?.errors ?? [];
+  if (res.status === 403 || res.status === 429 || errors.some((e) => e.type === 'RATE_LIMITED'))
+    throw httpError(503, 'GitHub rate limit reached, try again shortly');
+  if (!res.ok || !data?.data?.search)
+    throw httpError(502, 'GitHub API error');
+  const { nodes, pageInfo } = data.data.search;
+  const issues = nodes.filter((n) => n?.databaseId).map((n) => ({
+    githubIssueID: String(n.databaseId),
+    repo: n.repository.nameWithOwner,
+    number: n.number,
+    title: n.title,
+    labels: n.labels.nodes.map((l) => l.name),
+    url: n.url,
+    comments: n.comments.totalCount,
+    updatedAt: n.updatedAt,
+    stars: n.repository.stargazerCount,
+    claim: findClaim(n.comments.nodes),     // comment text stays on the server
+  }));
+  return { issues, cursor: pageInfo.endCursor, done: !pageInfo.hasNextPage };
+}
+
+// One pool per language, filled 100 at a time as filters need more; every filter reads the same pool.
+async function fillPool(language, need, keep)
+{
+  let pool = feedCache.get(language);
+  if (!pool || pool.expiresAt <= Date.now())
+  {
+    pool = { items: [], cursor: null, done: false, batches: 0, expiresAt: Date.now() + FEED_TTL_MS, pending: null };
+    feedCache.set(language, pool);
+  }
+  while (pool.items.filter(keep).length < need && !pool.done && pool.batches < MAX_BATCHES)
+  {
+    // two requests at once share one GitHub call
+    pool.pending ??= graphqlBatch(language, pool.cursor).then((b) =>
+    {
+      const seen = new Set(pool.items.map((i) => i.githubIssueID));
+      pool.items.push(...b.issues.filter((i) => !seen.has(i.githubIssueID)));
+      pool.cursor = b.cursor;
+      pool.done = b.done;
+      pool.batches += 1;
+    }).finally(() => { pool.pending = null; });
+    await pool.pending;
+  }
+  return pool;
+}
+
+// minStars: one of STAR_LEVELS. hideClaimed: leave out issues someone recently asked for.
+// In a page, issues nobody asked for come first.
+async function searchGoodFirstIssue({ language, page, minStars = STAR_LEVELS[0], hideClaimed = false })
+{
+  if (!process.env.GITHUB_API_TOKEN || (rejected.token === process.env.GITHUB_API_TOKEN && rejected.until > Date.now()))
+    return searchRest({ language, page });
+  const keep = (i) => i.stars >= minStars && !(hideClaimed && i.claim && !i.claim.stale);
+  const end = page * PAGE_SIZE;
+  let pool;
+  try { pool = await fillPool(language, end + 1, keep); }
+  catch (err)
+  {
+    if (!err.badToken) throw err;
+    // An expired or revoked token: keep the feed working with the plain search for an hour, and say so in the logs
+    console.error('GitHub rejected GITHUB_API_TOKEN for the feed; using the plain search (no stars or claim flags) for 1 hour');
+    Object.assign(rejected, { token: process.env.GITHUB_API_TOKEN, until: Date.now() + 60 * 60 * 1000 });
+    return searchRest({ language, page });
+  }
+  const matching = pool.items.filter(keep);
+  const rank = (i) => (!i.claim ? 0 : i.claim.stale ? 1 : 2);
+  const issues = matching.slice(end - PAGE_SIZE, end).sort((a, b) => rank(a) - rank(b));
+  const hasMore = page < 10 && (matching.length > end || (!pool.done && pool.batches < MAX_BATCHES));
+  return { issues, hasMore };
 }
 
 async function findLinkedPR({ repo, number, username })
@@ -276,4 +384,4 @@ async function getHeadSha(repo)
     const [latest] = await res.json();
     return latest?.sha ?? null;
 }
-module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES ,getRepoFiles,fetchFileText,firstFound,getProjectDocs,getHeadSha};
+module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, STAR_LEVELS, feedCache,getRepoFiles,fetchFileText,firstFound,getProjectDocs,getHeadSha};

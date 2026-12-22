@@ -3,7 +3,7 @@ import { SignInButton } from './Brand';
 
 // The route a first contribution takes. The last stop is the only one in marker orange.
 const STOPS = [
-    { title: 'Find', text: 'Good first issues that are open, unassigned and have no pull request yet.' },
+    { title: 'Find', text: 'Good first issues with no assignee and no pull request, from real projects. Ones someone already asked for are flagged.' },
     { title: 'Understand', text: 'What the issue asks, how hard it is, and which files to read first.' },
     { title: 'Ask', text: 'Follow-up questions, answered with the repository\'s code in view.' },
     { title: 'Get unstuck', text: 'Three hints, from a nudge to a pointer. Never the fix itself.' },

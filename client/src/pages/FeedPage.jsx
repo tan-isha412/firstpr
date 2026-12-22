@@ -1,11 +1,18 @@
 import { useState, useEffect } from 'react';
-import { Lock, RotateCcw } from 'lucide-react';
+import { Lock, RotateCcw, Star } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES } from '../constants';
 import IssueCard from '../components/IssueCard';
 import Hero from '../components/Hero';
 import { SignInButton } from '../components/Brand';
+
+// Smallest repository star count: 10+ by default leaves out empty and throwaway repos
+const STAR_OPTIONS = [
+    { value: '10', label: '10+' },
+    { value: '100', label: '100+' },
+    { value: '1000', label: '1k+' },
+];
 
 function SkeletonRows()
 {
@@ -36,8 +43,11 @@ export default function FeedPage()
     const [moreError, setMoreError] = useState('');
     const [loadingMore, setLoadingMore] = useState(false);
     const [reload, setReload] = useState(0);
-    const [savedIds, setSavedIds] = useState(new Set());   // githubIssueIDs this user already saved
+    const [savedIds, setSavedIds] = useState(new Map());   // githubIssueID → this user's saved contribution id
     const [preview, setPreview] = useState(false);          // signed out: the server sends only a few issues
+    const [stars, setStars] = useState('10');               // smallest repo star count shown: 10 (default), 100, 1000
+    const [hideClaimed, setHideClaimed] = useState(false);  // leave out issues someone recently asked to work on
+    const filters = `&stars=${stars}${hideClaimed ? '&hideClaimed=1' : ''}`;
 
     // When the user is known, start on their first preferred language
     useEffect(() => {
@@ -49,12 +59,12 @@ export default function FeedPage()
     useEffect(() => {
         if (!userId)
         {
-            setSavedIds(new Set());
+            setSavedIds(new Map());
             return;
         }
         const controller = new AbortController();
         apiCall('/contributions', { signal: controller.signal })
-            .then((list) => setSavedIds(new Set(list.map((c) => c.issue?.githubIssueID))))
+            .then((list) => setSavedIds(new Map(list.map((c) => [c.issue?.githubIssueID, c._id]))))
             .catch(() => {});   // the feed still works without this
         return () => controller.abort();
     }, [userId]);
@@ -69,7 +79,7 @@ export default function FeedPage()
             setMoreError('');
             try
             {
-                const data = await apiCall(`/issues/feed?language=${language}&page=1`, { signal: controller.signal });
+                const data = await apiCall(`/issues/feed?language=${language}&page=1${filters}`, { signal: controller.signal });
                 setIssues(data.issues);
                 setPage(1);
                 setHasMore(data.hasMore);
@@ -85,7 +95,7 @@ export default function FeedPage()
         }
         load();
         return () => controller.abort();
-    }, [language, reload, loading, userId]);
+    }, [language, filters, reload, loading, userId]);
 
     async function getMorePage()
     {
@@ -94,7 +104,7 @@ export default function FeedPage()
         setMoreError('');
         try
         {
-            const data = await apiCall(`/issues/feed?language=${language}&page=${next}`);
+            const data = await apiCall(`/issues/feed?language=${language}&page=${next}${filters}`);
             setIssues((prev) => [...prev, ...data.issues.filter((i) => !prev.some((p) => p.githubIssueID === i.githubIssueID))]);
             setHasMore(data.hasMore);
             setPage(next);
@@ -120,7 +130,7 @@ export default function FeedPage()
                 <p className="page-lede">
                     {signedOut
                         ? 'A few from today\'s feed: open, unassigned, no linked pull request.'
-                        : 'Open, unassigned, no linked pull request, active in the last 30 days.'}
+                        : 'Open, unassigned, no linked pull request, active in the last 30 days. Issues someone already asked for are marked.'}
                 </p>
 
                 {user && (
@@ -132,6 +142,22 @@ export default function FeedPage()
                                 {preferred.has(l.value) && <span className="pref-dot" title="One of your languages" />}
                             </button>
                         ))}
+                    </div>
+                )}
+                {user && (
+                    <div className="feed-filters">
+                        <div className="star-filter" role="group" aria-label="Repository stars">
+                            {STAR_OPTIONS.map((o) => (
+                                <button key={o.value} type="button" className="filter-chip" aria-pressed={stars === o.value}
+                                        onClick={() => setStars(o.value)}>
+                                    <Star size={13} aria-hidden="true" /> {o.label}
+                                </button>
+                            ))}
+                        </div>
+                        <label className="check">
+                            <input type="checkbox" checked={hideClaimed} onChange={(e) => setHideClaimed(e.target.checked)} />
+                            Hide issues someone asked for
+                        </label>
                     </div>
                 )}
 
@@ -149,13 +175,15 @@ export default function FeedPage()
                     {status === 'ready' && issues.length === 0 && (
                         <div className="empty">
                             <h3>No free {current} issues right now</h3>
-                            <p>Everything recent is taken or already has a pull request. Try another language.</p>
+                            <p>{stars !== '10' || hideClaimed
+                                ? 'Nothing matches these filters. Try fewer stars, or show issues someone asked for.'
+                                : 'Everything recent is taken or already has a pull request. Try another language.'}</p>
                         </div>
                     )}
                     {status === 'ready' && issues.length > 0 && (
                         <ul className="issue-list">
                             {issues.map((issue) => (
-                                <IssueCard key={issue.githubIssueID} issue={issue} alreadySaved={savedIds.has(issue.githubIssueID)} />
+                                <IssueCard key={issue.githubIssueID} issue={issue} savedId={savedIds.get(issue.githubIssueID)} />
                             ))}
                         </ul>
                     )}

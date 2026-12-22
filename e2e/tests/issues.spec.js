@@ -6,16 +6,19 @@ test('save an issue from the feed, then move it across the board', async ({ page
     await page.goto('/');
     const row = page.getByRole('listitem').filter({ hasText: 'Cart badge says' });
     await row.getByRole('button', { name: 'Save' }).click();
-    await expect(row.getByRole('link', { name: 'Saved' })).toBeVisible();
+    await expect(row.getByText('Saved', { exact: true })).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Get started' })).toBeVisible();
 
-    await row.getByRole('link', { name: 'Saved' }).click();
+    await page.getByRole('link', { name: 'My issues' }).click();
     await expect(page).toHaveURL(/\/my$/);
     const card = page.locator('.task-card').filter({ hasText: 'Cart badge says' });
     await expect(card).toBeVisible();
     await expect(page.locator('.column[data-status="saved"]')).toContainText('Cart badge says');
+    await expect(card.getByRole('link', { name: 'Get started' })).toHaveAttribute('href', /\/my\/[0-9a-f]{24}$/);
 
     await card.getByRole('combobox', { name: 'Status' }).selectOption('working');
     await expect(page.locator('.column[data-status="working"]')).toContainText('Cart badge says');
+    await expect(card.getByRole('link', { name: 'Continue' })).toBeVisible();
 
     page.once('dialog', (d) => d.accept());
     await card.getByRole('button', { name: 'Remove from my issues' }).click();

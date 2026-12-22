@@ -1,21 +1,24 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Bookmark, BookmarkCheck, Clock, MessageSquare } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bookmark, BookmarkCheck, Clock, Hand, MessageSquare, Star } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { timeAgo } from '../utils/timeAgo';
 import { Inline } from '../utils/richText';
 
 const MAX_TAGS = 3;
+const compact = (n) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '')}k` : String(n));
 const HIDDEN_LABELS = new Set(['good first issue', 'good-first-issue']);   // every issue in the feed has it
 
-// One issue in the feed. alreadySaved = this user saved it before (from GET /contributions).
-export default function IssueCard({ issue, alreadySaved })
+// One issue in the feed. savedId = this user's saved contribution for it, if any (from GET /contributions).
+export default function IssueCard({ issue, savedId })
 {
     const { user } = useAuth();
     const [saveState, setSaveState] = useState('idle');   // 'idle' | 'saving' | 'saved' | 'error'
     const [saveError, setSaveError] = useState('');       // the server's reason, e.g. the 50 saved limit
-    const saved = alreadySaved || saveState === 'saved';
+    const [newId, setNewId] = useState(null);            // the contribution POST /contributions just made
+    const saved = Boolean(savedId) || saveState === 'saved';
+    const coachLink = (savedId || newId) ? `/my/${savedId || newId}` : '/my';
     const labels = issue.labels.filter((l) => !HIDDEN_LABELS.has(l.toLowerCase()));
 
     async function save()
@@ -24,7 +27,8 @@ export default function IssueCard({ issue, alreadySaved })
         setSaveError('');
         try
         {
-            await apiCall('/contributions', { method: 'POST', body: JSON.stringify({ url: issue.url }) });
+            const created = await apiCall('/contributions', { method: 'POST', body: JSON.stringify({ url: issue.url }) });
+            setNewId(created?._id ?? null);
             setSaveState('saved');
         }
         catch (err)
@@ -39,7 +43,13 @@ export default function IssueCard({ issue, alreadySaved })
     if (!user)
         action = <a className="btn btn-secondary btn-sm" href="/api/auth/github"><Bookmark size={15} aria-hidden="true" /> Sign in to save</a>;
     else if (saved)
-        action = <Link className="saved-link" to="/my"><BookmarkCheck size={16} aria-hidden="true" /> Saved</Link>;
+        action = (
+            <>
+                <span className="saved-link"><BookmarkCheck size={16} aria-hidden="true" /> Saved</span>
+                {/* Explain, hints and chat live on the issue's own page: make the way in obvious */}
+                <Link className="btn btn-primary btn-sm" to={coachLink}>Get started <ArrowRight size={15} aria-hidden="true" /></Link>
+            </>
+        );
     else
         action = (
             <button className="btn btn-secondary btn-sm" onClick={save} disabled={saveState === 'saving'}>
@@ -63,7 +73,16 @@ export default function IssueCard({ issue, alreadySaved })
                         {labels.length > MAX_TAGS && <span className="tag tag-more">+{labels.length - MAX_TAGS}</span>}
                     </div>
                 )}
+                {issue.claim && (
+                    <p className="claim-note" data-stale={issue.claim.stale}>
+                        <Hand size={14} aria-hidden="true" />
+                        {issue.claim.stale
+                            ? <>Someone asked to take this {timeAgo(issue.claim.at)}, with no pull request yet. Ask on the issue if they're still on it.</>
+                            : <>Someone asked to work on this {timeAgo(issue.claim.at)}. Check the comments before you start.</>}
+                    </p>
+                )}
                 <div className="issue-meta">
+                    {issue.stars != null && <span title={`${issue.stars} stars on GitHub`}><Star size={14} aria-hidden="true" /> {compact(issue.stars)}</span>}
                     <span><Clock size={14} aria-hidden="true" /> Updated {timeAgo(issue.updatedAt)}</span>
                     <span><MessageSquare size={14} aria-hidden="true" /> {issue.comments} {issue.comments === 1 ? 'comment' : 'comments'}</span>
                 </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { GitPullRequest, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowRight, GitPullRequest, RefreshCw, Trash2 } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { STATUSES } from '../constants';
@@ -28,6 +28,10 @@ function TaskCard({ c, onStatus, onRemove, onCheck, checking })
                     <span className="chip-status" data-state={c.pr.state}>{c.pr.state}</span>
                 </a>
             )}
+            {/* Explain, hints and chat are on the issue's page: a button says so, the title alone didn't */}
+            <Link className="btn btn-primary btn-sm task-open" to={`/my/${c._id}`}>
+                {c.status === 'saved' ? 'Get started' : 'Continue'} <ArrowRight size={15} aria-hidden="true" />
+            </Link>
             <div className="task-actions">
                 <select className="select" value={c.status} onChange={(e) => onStatus(c._id, e.target.value)} aria-label="Status">
                     {STATUSES.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
