@@ -54,6 +54,34 @@ test('a finished job is ready, with its counters reset', async () =>
     assert.equal(doc.lockedUntil, null);
 });
 
+// The case a Reddit commenter raised: worker A pauses past its lease, worker B takes over and
+// finishes. When A wakes up it must not overwrite B's result, touch the chunks, or retry the job.
+test('a worker that paused past its lease and lost the job writes nothing when it wakes up', async () =>
+{
+    await RepoIndex.create({ repo: 'a/paused', status: 'queued', queuedAt: ago(1) });
+    const jobA = await claimNextJob();
+    await RepoIndex.updateOne({ _id: jobA._id }, { lockedUntil: ago(1) });         // A froze, its lease ran out
+    const jobB = await claimNextJob();
+    assert.equal(jobB.repo, 'a/paused');
+    assert.notEqual(jobB.lockId, jobA.lockId);
+    await processJob(jobB, async () => ({ commitSha: 'from-b', fileCount: 2, chunkCount: 5 }));
+
+    // A wakes up mid-index: its check before writing chunks stops it
+    let wroteChunks = false;
+    await processJob(jobA, async (repo, stillOwns) => { await stillOwns(); wroteChunks = true; return { commitSha: 'from-a', fileCount: 9, chunkCount: 99 }; });
+    assert.equal(wroteChunks, false);
+    // A wakes up right before saving: its final write matches nothing
+    await processJob(jobA, async () => ({ commitSha: 'from-a', fileCount: 9, chunkCount: 99 }));
+    // A wakes up and fails: it doesn't put B's finished job back in the queue
+    await processJob(jobA, async () => { throw new Error('network blip'); });
+
+    const doc = await RepoIndex.findOne({ repo: 'a/paused' });
+    assert.equal(doc.status, 'ready');
+    assert.equal(doc.commitSha, 'from-b');
+    assert.equal(doc.chunkCount, 5);
+    assert.equal(doc.error, null);
+});
+
 test('a temporary failure goes back in the queue with backoff; the 3rd failure gives up', async () =>
 {
     await RepoIndex.create({ repo: 'a/flaky', status: 'queued', queuedAt: ago(1) });

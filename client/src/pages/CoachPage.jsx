@@ -384,7 +384,7 @@ export default function CoachPage()
 
                     <section aria-labelledby="chat-title">
                         <div className="section-head">
-                            <h2 id="chat-title">Ask about this issue</h2>
+                            <h2 id="chat-title">Ask the AI about this issue</h2>
                         </div>
                         <IssueChat contributionId={id} initial={data.chat ?? []} grounded={repoStatus === 'ready'} />
                     </section>

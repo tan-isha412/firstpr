@@ -47,7 +47,8 @@ export default function FeedPage()
     const [preview, setPreview] = useState(false);          // signed out: the server sends only a few issues
     const [stars, setStars] = useState('10');               // smallest repo star count shown: 10 (default), 100, 1000
     const [hideClaimed, setHideClaimed] = useState(false);  // leave out issues someone recently asked to work on
-    const filters = `&stars=${stars}${hideClaimed ? '&hideClaimed=1' : ''}`;
+    const [hideQuiet, setHideQuiet] = useState(false);      // leave out repos where nobody has merged a PR in 4 months
+    const filters = `&stars=${stars}${hideClaimed ? '&hideClaimed=1' : ''}${hideQuiet ? '&hideQuiet=1' : ''}`;
 
     // When the user is known, start on their first preferred language
     useEffect(() => {
@@ -158,6 +159,10 @@ export default function FeedPage()
                             <input type="checkbox" checked={hideClaimed} onChange={(e) => setHideClaimed(e.target.checked)} />
                             Hide issues someone asked for
                         </label>
+                        <label className="check">
+                            <input type="checkbox" checked={hideQuiet} onChange={(e) => setHideQuiet(e.target.checked)} />
+                            Hide quiet repos
+                        </label>
                     </div>
                 )}
 
@@ -175,8 +180,8 @@ export default function FeedPage()
                     {status === 'ready' && issues.length === 0 && (
                         <div className="empty">
                             <h3>No free {current} issues right now</h3>
-                            <p>{stars !== '10' || hideClaimed
-                                ? 'Nothing matches these filters. Try fewer stars, or show issues someone asked for.'
+                            <p>{stars !== '10' || hideClaimed || hideQuiet
+                                ? 'Nothing matches these filters. Try fewer stars, or turn off a filter.'
                                 : 'Everything recent is taken or already has a pull request. Try another language.'}</p>
                         </div>
                     )}

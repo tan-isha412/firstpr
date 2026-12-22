@@ -1,17 +1,18 @@
 const { test, expect } = require('./fixtures');
 
-test('deleting the account signs you out and removes your data', async ({ page, signIn, request }) =>
+// No delete button anymore. Logging out makes the next GitHub sign-in show the account picker,
+// so someone can come back with a different GitHub account.
+test('logging out signs you out, and the next sign-in lets you pick a GitHub account', async ({ page, signIn }) =>
 {
     await signIn('student');
     await page.goto('/my');
     await expect(page.getByRole('heading', { name: 'Your data' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete my account' })).toHaveCount(0);
 
-    page.once('dialog', (d) => d.accept());
-    await page.getByRole('button', { name: 'Delete my account' }).click();
-
-    await expect(page).toHaveURL('http://localhost:5174/');
+    await page.getByRole('button', { name: 'Log out' }).click();
     await expect(page.getByRole('link', { name: 'Sign in with GitHub' }).first()).toBeVisible();
-    const cookies = await page.context().cookies();
-    const me = await request.get('http://localhost:5174/api/auth/me', { headers: { cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; ') } });
-    expect(me.status()).toBe(401);
+
+    const res = await page.request.get('http://localhost:5174/api/auth/github', { maxRedirects: 0 });
+    expect(res.status()).toBe(302);
+    expect(new URL(res.headers().location).searchParams.get('prompt')).toBe('select_account');
 });

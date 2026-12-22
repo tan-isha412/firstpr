@@ -1,5 +1,6 @@
 const httpError = require('../utils/httpError');   // already there
 const { findClaim } = require('../utils/claims');
+const { repoActivity } = require('../utils/activity');
 const feedCache = new Map();
 const FEED_TTL_MS = 10 * 60 * 1000;
 const FEED_LANGUAGES = ['javascript', 'typescript', 'python', 'java', 'go'];
@@ -134,6 +135,7 @@ async function searchRest({ language, page })
     updatedAt: item.updated_at,
     stars: null,
     claim: null,
+    activity: null,
   }));
   const result = { issues, hasMore: page * PAGE_SIZE < data.total_count && page < 10 };
   feedCache.set(key, { data: result, expiresAt: Date.now() + FEED_TTL_MS });
@@ -148,7 +150,8 @@ const SEARCH_GQL = `query($q: String!, $after: String) {
     nodes { ... on Issue {
       databaseId number title url updatedAt
       labels(first: 10) { nodes { name } }
-      repository { nameWithOwner stargazerCount }
+      repository { nameWithOwner stargazerCount
+        pullRequests(first: 10, states: MERGED, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { mergedAt authorAssociation } } }
       comments(last: 8) { totalCount nodes { body createdAt authorAssociation author { login } } }
     } }
   }
@@ -190,6 +193,7 @@ async function graphqlBatch(language, after)
     updatedAt: n.updatedAt,
     stars: n.repository.stargazerCount,
     claim: findClaim(n.comments.nodes),     // comment text stays on the server
+    activity: repoActivity(n.repository.pullRequests?.nodes),
   }));
   return { issues, cursor: pageInfo.endCursor, done: !pageInfo.hasNextPage };
 }
@@ -221,11 +225,11 @@ async function fillPool(language, need, keep)
 
 // minStars: one of STAR_LEVELS. hideClaimed: leave out issues someone recently asked for.
 // In a page, issues nobody asked for come first.
-async function searchGoodFirstIssue({ language, page, minStars = STAR_LEVELS[0], hideClaimed = false })
+async function searchGoodFirstIssue({ language, page, minStars = STAR_LEVELS[0], hideClaimed = false, hideQuiet = false })
 {
   if (!process.env.GITHUB_API_TOKEN || (rejected.token === process.env.GITHUB_API_TOKEN && rejected.until > Date.now()))
     return searchRest({ language, page });
-  const keep = (i) => i.stars >= minStars && !(hideClaimed && i.claim && !i.claim.stale);
+  const keep = (i) => i.stars >= minStars && !(hideClaimed && i.claim && !i.claim.stale) && !(hideQuiet && i.activity?.level === 'quiet');
   const end = page * PAGE_SIZE;
   let pool;
   try { pool = await fillPool(language, end + 1, keep); }
@@ -238,7 +242,8 @@ async function searchGoodFirstIssue({ language, page, minStars = STAR_LEVELS[0],
     return searchRest({ language, page });
   }
   const matching = pool.items.filter(keep);
-  const rank = (i) => (!i.claim ? 0 : i.claim.stale ? 1 : 2);
+  // Within a page: free issues in repos where PRs get merged first; claimed or quiet ones last
+  const rank = (i) => (!i.claim ? 0 : i.claim.stale ? 1 : 2) * 2 + (i.activity?.level === 'quiet' ? 1 : 0);
   const issues = matching.slice(end - PAGE_SIZE, end).sort((a, b) => rank(a) - rank(b));
   const hasMore = page < 10 && (matching.length > end || (!pool.done && pool.batches < MAX_BATCHES));
   return { issues, hasMore };

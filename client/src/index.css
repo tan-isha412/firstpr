@@ -329,6 +329,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .issue-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .issue-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-top: 10px; font-size: var(--t-sm); color: var(--ink-3); }
 .issue-meta span { display: inline-flex; align-items: center; gap: 5px; }
+.activity-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.activity[data-level='active'] { color: var(--ok-ink); }
+.activity[data-level='slow'] .activity-dot { background: var(--warn-ink); }
+.activity[data-level='quiet'] .activity-dot { background: transparent; border: 1.5px solid var(--ink-3); }
 .issue-action { display: grid; justify-items: end; gap: var(--s2); padding-top: 2px; }
 .issue-action .error-text { max-width: 26ch; text-align: right; }
 .saved-link { display: inline-flex; align-items: center; gap: 6px; font-size: var(--t-sm); font-weight: 560; color: var(--ok-ink); text-decoration: none; min-height: 32px; }

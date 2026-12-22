@@ -11,7 +11,9 @@ const MAX_CHUNKS = 800;
 // Day 23: a refresh reads and embeds only what changed. A file whose blob sha is the same as last
 // time keeps its chunks without being downloaded, and a chunk whose exact text is already stored
 // reuses its embedding. A new commit that touches 2 files costs about 1 embedding request, not 30.
-async function runIndexJob(repo)                                 // FIX: takes the repo name (the worker passes job.repo)
+// stillOwns: from the worker. Throws if this worker lost the job to another one (fencing), so a
+// worker that paused past its lease stops before it spends Gemini calls or touches the chunks.
+async function runIndexJob(repo, stillOwns = async () => {})      // FIX: takes the repo name (the worker passes job.repo)
 {
     const { commitSha, paths, shas = {} } = await getRepoFiles(repo);
     const stored = new Map();                                    // path → { blobSha, count } of what is stored now
@@ -50,9 +52,11 @@ async function runIndexJob(repo)                                 // FIX: takes t
     for (const c of await CodeChunk.find({ repo, path: { $in: changedPaths } }).select('text embedding').lean())
         vectorOf.set(c.text, c.embedding);
     const toEmbed = [...new Set(fresh.map((c) => c.text).filter((t) => !vectorOf.has(t)))];
+    await stillOwns();
     const vectors = await embedTexts(toEmbed, 'RETRIEVAL_DOCUMENT');
     toEmbed.forEach((t, i) => vectorOf.set(t, vectors[i]));
 
+    await stillOwns();                                           // the embedding may have taken minutes
     // Swap: add the new chunks first, then remove the replaced ones, so search never sees an empty repo
     const replaced = await CodeChunk.find({ repo, path: { $nin: [...keep] } }).select('_id').lean();
     if (fresh.length) await CodeChunk.insertMany(fresh.map((c) => ({ ...c, repo, embedding: vectorOf.get(c.text) })));

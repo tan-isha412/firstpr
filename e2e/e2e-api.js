@@ -33,6 +33,8 @@ const ALL = Object.values(FEED).flat();
 const STARS = { 'acme/storefront': 1240, 'docs-co/handbook': 45, 'pyfolk/clihelper': 310, 'someone/tiny-test-repo': 2 };
 // Comments that make FirstPR flag an issue as asked for: #91 fresh, #12 three weeks old
 const CLAIMS = { 'acme/storefront#91': 1, 'docs-co/handbook#12': 21 };
+// Days since each repo last merged a pull request: storefront is active, handbook is quiet
+const LAST_MERGE = { 'acme/storefront': 2, 'docs-co/handbook': 300, 'pyfolk/clihelper': 50, 'someone/tiny-test-repo': 2 };
 const issueId = (repo, number) => 900000 + ALL.findIndex(([r, n]) => r === repo && n === number);
 globalThis.fetch = async (input, init) =>
 {
@@ -48,7 +50,7 @@ globalThis.fetch = async (input, init) =>
             const nodesC = days ? [{ body: 'Hi, can I work on this?', createdAt: new Date(Date.now() - days * 86400e3).toISOString(), authorAssociation: 'NONE', author: { login: 'eager-dev' } }] : [];
             return { databaseId: issueId(repo, number), number, title, url: `https://github.com/${repo}/issues/${number}`,
                 updatedAt: new Date(Date.now() - (i + 1) * 3 * 3600e3).toISOString(), labels: { nodes: labels.map((name) => ({ name })) },
-                repository: { nameWithOwner: repo, stargazerCount: STARS[repo] }, comments: { totalCount: comments, nodes: nodesC } };
+                repository: { nameWithOwner: repo, stargazerCount: STARS[repo], pullRequests: { nodes: [{ mergedAt: new Date(Date.now() - LAST_MERGE[repo] * 86400e3).toISOString(), authorAssociation: 'CONTRIBUTOR' }] } }, comments: { totalCount: comments, nodes: nodesC } };
         });
         return json({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } });
     }

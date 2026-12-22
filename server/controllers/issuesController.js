@@ -109,7 +109,8 @@ async function getFeed(req,res,next)
         // stars: 10 (default, drops empty/spam repos), 100 or 1000. hideClaimed: leave out issues someone asked for.
         const minStars = Number(req.query.stars ?? 10);
         const hideClaimed = req.query.hideClaimed === '1';
-        const { issues, hasMore } = await searchGoodFirstIssue({ language, page: pageNum, minStars, hideClaimed });
+        const hideQuiet = req.query.hideQuiet === '1';        // leave out repos with no merged PR in 4 months
+        const { issues, hasMore } = await searchGoodFirstIssue({ language, page: pageNum, minStars, hideClaimed, hideQuiet });
         if (!req.user)
             return res.status(200).json({ issues: issues.slice(0, PREVIEW_SIZE), page: 1, hasMore: false, preview: true });
         return res.status(200).json({ issues, page: pageNum, hasMore });

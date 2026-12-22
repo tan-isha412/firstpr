@@ -93,7 +93,7 @@ These are small samples (4 issues each), so they show the direction rather than 
 | Suite | What | Count |
 |---|---|---|
 | `server/tests` | API, quota under 40 parallel requests, two workers racing for one job, retries and leases, search and RRF, citations, account deletion | 55 |
-| `e2e/tests` | The production build and the real API in a browser, with fake Gemini and GitHub: feed, save, board, onboarding, explain + hint + chat, privacy, delete account, 404, a hung API | 10 |
+| `e2e/tests` | The production build and the real API in a browser, with fake Gemini and GitHub: feed, save, board, onboarding, explain + hint + chat, privacy, logout and account switch, repo activity, 404, a hung API | 12 |
 | `scripts/smoke-test.sh` | Runs against the Docker build and against production after a deploy | 17 |
 
 CI (GitHub Actions) runs: server tests → client lint and build → browser tests → Docker smoke test → publish the image to GHCR → deploy to EC2 through SSM, once the AWS role is set up (no SSH keys, and GitHub OIDC instead of stored AWS keys).
@@ -133,7 +133,7 @@ Deploying is described in [deploy/README.md](deploy/README.md).
 
 ## Privacy
 
-FirstPR keeps your GitHub username and avatar, your saved issues, and a daily AI counter. Issue text and your questions go to Gemini; your name doesn't. You can delete everything from **My issues → Delete my account**. Details: [/privacy](https://firstpr-peach.vercel.app/privacy).
+FirstPR keeps your GitHub username and avatar, your saved issues, and a daily AI counter. Issue text and your questions go to Gemini; your name doesn't. You can remove any saved issue from **My issues**. Details: [/privacy](https://firstpr-peach.vercel.app/privacy).
 
 ## License
 
