@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { timeAgo } from '../utils/timeAgo';
 import { Inline } from '../utils/richText';
 import IssueChat from '../components/IssueChat';
+import PrChecklist from '../components/PrChecklist';
 
 const DIFFICULTY = { easy: 1, medium: 2, hard: 3 };
 const RUNGS = ['A gentle nudge', 'A clearer direction', 'A specific pointer'];
@@ -449,7 +450,10 @@ export default function CoachPage()
                         {data.status === 'merged' ? (
                             <p className="queue-state" style={{ color: 'var(--ok-ink)' }}><GitMerge size={16} aria-hidden="true" /><span>Merged. You're an open-source contributor.</span></p>
                         ) : !data.pr?.url && (
-                            <p>When you open it, write <code>Fixes #{issue.number}</code> in the description. GitHub then links it here and closes the issue on merge.</p>
+                            <>
+                                <p>When you open it, write <code>Fixes #{issue.number}</code> in the description. GitHub then links it here and closes the issue on merge.</p>
+                                <PrChecklist id={id} issue={issue} />
+                            </>
                         )}
                         {data.pr?.url && (
                             <a className="text-link" href={data.pr.url} target="_blank" rel="noreferrer">

@@ -3,6 +3,7 @@ const { findClaim } = require('../utils/claims');
 const { repoActivity } = require('../utils/activity');
 const feedCache = new Map();
 const FEED_TTL_MS = 10 * 60 * 1000;
+const FEED_STALE_MAX_MS = 60 * 60 * 1000;   // an expired pool is shown while it refreshes, up to an hour past its time
 const FEED_LANGUAGES = ['javascript', 'typescript', 'python', 'java', 'go'];
 const ISSUE_URL_REGEX =
   /^https?:\/\/(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)\/issues\/(\d+)\/?(?:[?#].*)?$/;
@@ -199,28 +200,64 @@ async function graphqlBatch(language, after)
 }
 
 // One pool per language, filled 100 at a time as filters need more; every filter reads the same pool.
+// When a pool is older than FEED_TTL_MS it is still served while a fresh one loads in the background,
+// so nobody waits ~5 s for GitHub. Only a pool older than FEED_STALE_MAX_MS is too old to show.
+const newPool = () => ({ items: [], cursor: null, done: false, batches: 0, expiresAt: Date.now() + FEED_TTL_MS, pending: null });
+function addBatch(pool, b)
+{
+  const seen = new Set(pool.items.map((i) => i.githubIssueID));
+  pool.items.push(...b.issues.filter((i) => !seen.has(i.githubIssueID)));
+  pool.cursor = b.cursor;
+  pool.done = b.done;
+  pool.batches += 1;
+}
+
+// Loads the first 100 issues into a new pool and swaps it in. One refresh per language at a time.
+const refreshing = new Map();
+function refreshPool(language)
+{
+  if (!refreshing.has(language))
+  {
+    const fresh = newPool();
+    refreshing.set(language, graphqlBatch(language, null)
+      .then((b) => { addBatch(fresh, b); feedCache.set(language, fresh); })
+      .finally(() => refreshing.delete(language)));
+  }
+  return refreshing.get(language);
+}
+
 async function fillPool(language, need, keep)
 {
   let pool = feedCache.get(language);
-  if (!pool || pool.expiresAt <= Date.now())
+  if (pool && pool.expiresAt <= Date.now())
   {
-    pool = { items: [], cursor: null, done: false, batches: 0, expiresAt: Date.now() + FEED_TTL_MS, pending: null };
-    feedCache.set(language, pool);
+    if (Date.now() - pool.expiresAt < FEED_STALE_MAX_MS)
+      refreshPool(language).catch((err) => console.error(`feed refresh for ${language} failed: ${err.message}`));
+    else pool = null;                                     // far too old: load fresh before answering
+  }
+  if (!pool)
+  {
+    await refreshPool(language);
+    pool = feedCache.get(language);
   }
   while (pool.items.filter(keep).length < need && !pool.done && pool.batches < MAX_BATCHES)
   {
     // two requests at once share one GitHub call
-    pool.pending ??= graphqlBatch(language, pool.cursor).then((b) =>
-    {
-      const seen = new Set(pool.items.map((i) => i.githubIssueID));
-      pool.items.push(...b.issues.filter((i) => !seen.has(i.githubIssueID)));
-      pool.cursor = b.cursor;
-      pool.done = b.done;
-      pool.batches += 1;
-    }).finally(() => { pool.pending = null; });
+    pool.pending ??= graphqlBatch(language, pool.cursor).then((b) => addBatch(pool, b)).finally(() => { pool.pending = null; });
     await pool.pending;
   }
   return pool;
+}
+
+// Keeps every feed language loaded while the API runs, so the feed never waits on GitHub.
+// About 5 GitHub calls every FEED_TTL_MS. Only with a token (the plain search has no pool).
+function keepFeedWarm()
+{
+  if (!process.env.GITHUB_API_TOKEN) return;
+  const warm = () => FEED_LANGUAGES.forEach((l) =>
+    refreshPool(l).catch((err) => console.error(`feed warm-up for ${l} failed: ${err.message}`)));
+  warm();
+  setInterval(warm, FEED_TTL_MS - 60 * 1000).unref();      // a minute before the old pool runs out
 }
 
 // minStars: one of STAR_LEVELS. hideClaimed: leave out issues someone recently asked for.
@@ -389,4 +426,4 @@ async function getHeadSha(repo)
     const [latest] = await res.json();
     return latest?.sha ?? null;
 }
-module.exports = { parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, STAR_LEVELS, feedCache,getRepoFiles,fetchFileText,firstFound,getProjectDocs,getHeadSha};
+module.exports = { keepFeedWarm, parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, STAR_LEVELS, feedCache,getRepoFiles,fetchFileText,firstFound,getProjectDocs,getHeadSha};

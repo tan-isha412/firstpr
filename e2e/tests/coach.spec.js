@@ -43,3 +43,22 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
     await expect(page.getByText('What happens when the count is exactly one?')).toBeVisible();
     await expect(page.locator('.chat-log')).toContainText('add one for a single product.');
 });
+
+test('before opening a PR: a checklist that remembers ticks, and a description to copy', async ({ page, signIn, context }) =>
+{
+    await signIn('student');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openSavedIssue(page);
+    const list = page.locator('.pr-checklist');
+    await expect(list.getByRole('heading')).toContainText('0 of 6');
+
+    await list.getByRole('checkbox', { name: /Run the tests/ }).check();
+    await expect(list.getByRole('heading')).toContainText('1 of 6');
+    await page.reload();
+    await expect(list.getByRole('checkbox', { name: /Run the tests/ })).toBeChecked();
+
+    await list.getByRole('button', { name: 'Copy PR description' }).click();
+    await expect(list.getByRole('button', { name: 'Copied' })).toBeVisible();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toMatch(/^Fixes #\d+\r?\n\r?\n## What changed/);   // Windows clipboards use \r\n
+});

@@ -118,6 +118,28 @@ describe('feed', () =>
         await request(app).get('/api/issues/feed?language=java&hideQuiet=true').set('Cookie', cookie).expect(400);
     }));
 
+    test('an expired feed is still shown at once while a fresh one loads; one far too old is reloaded first', () => withToken(async () =>
+    {
+        // 'python' is used only here
+        const { feedCache } = require('../services/githubService');
+        const titled = (t) => [901, 902, 904].map((n, i) => ({ ...node(n), title: `${t} ${i + 1}` }));   // repos with 50 stars
+        const cookie = cookieFor(await makeUser());
+        const titles = async () => (await request(app).get('/api/issues/feed?language=python').set('Cookie', cookie).expect(200)).body.issues.map((i) => i.title);
+
+        github.gqlFeed.python = titled('old');
+        assert.deepEqual(await titles(), ['old 1', 'old 2', 'old 3']);
+
+        feedCache.get('python').expiresAt = Date.now() - 1000;      // just expired
+        github.gqlFeed.python = titled('new');
+        assert.deepEqual(await titles(), ['old 1', 'old 2', 'old 3'], 'the old list answers without waiting for GitHub');
+        await new Promise((r) => setTimeout(r, 50));                // the background refresh lands
+        assert.deepEqual(await titles(), ['new 1', 'new 2', 'new 3']);
+
+        feedCache.get('python').expiresAt = Date.now() - 2 * 60 * 60 * 1000;   // two hours past its time
+        github.gqlFeed.python = titled('newest');
+        assert.deepEqual(await titles(), ['newest 1', 'newest 2', 'newest 3'], 'too old to show: loaded fresh first');
+    }));
+
     test('a rejected GitHub token falls back to the plain search instead of breaking the feed', async () =>
     {
         process.env.GITHUB_API_TOKEN = 'revoked-token';
