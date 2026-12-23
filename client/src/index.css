@@ -536,6 +536,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .panel h2 { font-size: var(--t-md); }
 .panel p { font-size: var(--t-sm); color: var(--ink-2); }
 .panel .btn { justify-self: start; }
+.pr-checklist { display: grid; gap: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.pr-checklist h3 { font-size: var(--t-sm); font-weight: 600; display: flex; justify-content: space-between; align-items: baseline; }
+.pr-checklist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.pr-checklist .check { align-items: flex-start; line-height: 1.45; }
+.pr-checklist .check input { flex: none; margin-top: 2px; }
+.pr-checklist .check:has(input:checked) span, .pr-checklist .check:has(input:checked) a { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line); }
+.pr-checklist code { font-size: 0.85em; padding: 0 4px; border-radius: 4px; background: var(--sunken); border: 1px solid var(--line); }
+.pr-checklist summary { font-size: var(--t-sm); color: var(--ink-2); cursor: pointer; }
+.pr-checklist pre { margin: var(--s2) 0 0; padding: var(--s3); font-family: var(--font-code); font-size: 0.8125rem; line-height: 1.5; background: var(--sunken); border: 1px solid var(--line); border-radius: var(--r1, 6px); white-space: pre-wrap; }
 
 .progress { list-style: none; display: grid; gap: 0; }
 .progress li { position: relative; display: grid; grid-template-columns: 22px 1fr; gap: var(--s3); padding-bottom: var(--s3); font-size: var(--t-sm); }

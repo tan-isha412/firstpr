@@ -59,6 +59,7 @@ async function startServer() {
   await databaseConnect();
   const PORT = process.env.PORT || 5000;
   app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+  require('./services/githubService').keepFeedWarm();   // feed answers from memory, never waits on GitHub
 }
 
 // Day 18: tests import the app without starting a server or connecting to the real database.
