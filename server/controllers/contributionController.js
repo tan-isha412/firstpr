@@ -175,7 +175,10 @@ async function syncContributions(req,res,next)
     }
     res.json({ checked: cards.length, updated, failed });
 }
-async function getRelevantFiles(req,res)
+// "Code that matches this issue". The Coach page asks for it by itself, so it never costs an AI use.
+// Two steps, so the search limit in routes/contributions.js counts new searches only:
+// 1. getSavedFiles answers from the saved result, 2. searchFiles asks Gemini (one embedding).
+async function getSavedFiles(req,res,next)
 {
     const c=await Contribution.findOne({ _id: req.params.id, user: req.user._id }).populate('issue');
     if(!c) throw httpError(404,'Contribution not found');
@@ -185,23 +188,23 @@ async function getRelevantFiles(req,res)
         throw httpError(409,'This repository has not been read yet');   
     await markUsed(index);
 
-    // Same repo version as last time? Reuse the saved answer: 0 Gemini calls.
-    if(c.filesCommitSha===index.commitSha && c.relevantFiles.length>0)
+    // Which code would a search see now? During a refresh that's the old chunks, and the new read can
+    // have the same commit (scripts/reindex.js), so an answer from then gets its own name: it is reused
+    // while the refresh runs, and searched once more when the refresh is done.
+    const refreshing=index.status === 'queued' || index.status === 'indexing';
+    const version=refreshing ? `${index.commitSha}:refreshing` : index.commitSha;
+    if(version && c.filesCommitSha===version)                    // an empty list is an answer too
         return res.json({ repo: index.repo, files: c.relevantFiles });
-
-    const query=`${c.issue.title}\n\n${c.issue.body ?? ''}`.slice(0, 4000);   
-    await chargeAi(req.user._id);
-    let files;
-    try { files=await findRelevantFiles(index.repo, query); }
-    catch (err) { await refundAi(req.user._id); throw err; }          // Day 21: the search failed, so this use is given back
-    // Save it only from a finished read: during a refresh these come from the old chunks, and the
-    // commit can be the same (scripts/reindex.js), so a saved answer would never be searched again.
-    if (index.status === 'ready')
-    {
-        c.relevantFiles=files;
-        c.filesCommitSha=index.commitSha;
-        await c.save();
-    }
-    res.json({ repo: index.repo, files });
+    req.fileSearch={ c, repo: index.repo, version };
+    next();
 }
-module.exports={getRelevantFiles,getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution,syncContributions}
+async function searchFiles(req,res)
+{
+    const { c, repo, version }=req.fileSearch;
+    const query=`${c.issue.title}\n\n${c.issue.body ?? ''}`.slice(0, 4000);   
+    const files=await findRelevantFiles(repo, query);
+    // updateOne, not c.save(): the same issue open in two tabs would make the second save fail
+    await Contribution.updateOne({ _id: c._id }, { relevantFiles: files, filesCommitSha: version });
+    res.json({ repo, files });
+}
+module.exports={getSavedFiles,searchFiles,getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution,syncContributions}

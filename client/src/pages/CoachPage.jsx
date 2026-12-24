@@ -240,10 +240,10 @@ export default function CoachPage()
         if (repoStatus !== 'ready') return;
         const controller = new AbortController();
         apiCall(`/contributions/${id}/files`, { signal: controller.signal })
-            .then((r) => { setFiles(r.files); refreshMe(); })
+            .then((r) => setFiles(r.files))
             .catch((err) => { if (err.name !== 'AbortError') setFilesError(err.message); });
         return () => controller.abort();
-    }, [repoStatus, id, refreshMe, filesTry]);
+    }, [repoStatus, id, filesTry]);
 
     function retryFiles()
     {
@@ -443,7 +443,7 @@ export default function CoachPage()
                         {(repoStatus === 'not_indexed' || repoStatus === 'failed') && (
                             <>
                                 <p>FirstPR can read this repository and list the code that matches this issue. Explanations and answers then use the code too.</p>
-                                <p className="meta">It waits in a line first, so it can take a while. If the read fails, you don't get the AI uses back. The search after it takes 1 more.</p>
+                                <p className="meta">It waits in a line first, so it can take a while. If the read fails, you don't get the AI uses back. The search after it is free.</p>
                                 <button className="btn btn-secondary btn-sm" onClick={readRepo}>
                                     {repoStatus === 'failed' ? 'Try again' : 'Read the code'} <span className="cost">5 AI uses</span>
                                 </button>
