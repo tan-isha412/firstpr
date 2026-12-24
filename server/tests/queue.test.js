@@ -3,10 +3,10 @@ const { useDatabase, github } = require('./helpers');
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { RepoIndex } = require('../models/RepoIndex');
-const SiteUsage = require('../models/SiteUsage');
+const EmbedUsage = require('../models/EmbedUsage');
 const { CodeChunk } = require('../models/CodeChunk');
 const { trimStorage } = require('../services/indexService');
-const { today } = require('../services/quotaService');
+const { geminiDay } = require('../services/pauseService');
 const { claim, claimNextJob, processJob, checkForUpdates, budgetUsedUp } = require('../worker');
 
 useDatabase();
@@ -156,9 +156,9 @@ test("Gemini's daily limit used up: the job waits for the reset without losing a
 
 test("the worker stops reading repos once it has spent today's embedding budget", async () =>
 {
-    await SiteUsage.deleteMany({});
+    await EmbedUsage.deleteMany({});
     assert.equal(await budgetUsedUp(), false);
-    await SiteUsage.create({ day: today(), kinds: { index: 600, search: 40 } });
+    await EmbedUsage.create({ day: geminiDay(), index: 600, search: 40 });
     assert.equal(await budgetUsedUp(), true);
 });
 

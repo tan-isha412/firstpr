@@ -15,8 +15,8 @@ const { getHeadSha } = require('./services/githubService');
 const CHECK_EVERY_HOURS = 24;
 const REFRESH_IF_USED_WITHIN_DAYS = 7;                       // Day 23: re-read only repos people actually open
 let lastUpdateCheck = 0;
-const SiteUsage = require('./models/SiteUsage');
-const { today } = require('./services/quotaService');
+const EmbedUsage = require('./models/EmbedUsage');
+const { geminiDay, nextGeminiReset, savePause, clearPause } = require('./services/pauseService');
 // Day 23: embedding requests per day the worker may spend reading repos. The rest of Gemini's free
 // daily limit stays for users' searches (explain, chat, files), which need it to see the code.
 const indexDailyLimit = () => Number(process.env.EMBED_INDEX_DAILY_LIMIT) || 500;   // free embeddings: 1,000/day, half for searches
@@ -115,6 +115,7 @@ async function processJob(job, run = runIndexJob)        // job = the doc claimN
                 status: 'queued', queuedAt: err.quotaResetAt, lockedUntil: null, lockId: null, error: err.message, $inc: { attempts: -1 },
             });
             pausedUntil = err.quotaResetAt.getTime();
+            await savePause(err.quotaResetAt, 'gemini');
             console.warn(`index paused until ${err.quotaResetAt.toISOString()}: ${err.message}. ${job.repo} waits in the queue`);
             return;
         }
@@ -130,14 +131,16 @@ async function processJob(job, run = runIndexJob)        // job = the doc claimN
     }
 }
 
-// Has the worker spent today's embedding budget? Then pause until the next day (IST, like the counters).
+// Has the worker spent today's embedding budget? Then pause until Gemini's next day (midnight in California),
+// because that is when Gemini's own free limit starts again.
 async function budgetUsedUp()
 {
-    const row = await SiteUsage.findOne({ day: today() }).lean();
-    const used = row?.kinds?.index ?? 0;
+    const row = await EmbedUsage.findOne({ day: geminiDay() }).lean();
+    const used = row?.index ?? 0;
     if (used < indexDailyLimit()) return false;
-    const [y, m, d] = today().split('-').map(Number);
-    pausedUntil = Date.UTC(y, m - 1, d + 1) - 5.5 * 60 * 60 * 1000;      // next midnight IST
+    const until = nextGeminiReset();
+    pausedUntil = until.getTime();
+    await savePause(until, 'budget');
     console.warn(`index paused until ${new Date(pausedUntil).toISOString()}: used ${used} of ${indexDailyLimit()} read-code calls today`);
     return true;
 }
@@ -145,6 +148,7 @@ async function budgetUsedUp()
 async function main()
 {
     await databaseConnect();
+    await clearPause();                                 // a restart tries again at once (the limit may be raised); it pauses again if needed
     console.log('worker started, waiting for jobs');
     while (!stopping)                                   //loop forever, not just until the first job
     {
