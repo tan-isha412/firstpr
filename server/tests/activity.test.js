@@ -32,4 +32,5 @@ test('the last merge 1 to 4 months ago is slow, older or never is quiet', () =>
 test('unknown (plain search fallback) shows nothing', () =>
 {
     assert.equal(repoActivity(undefined, now), null);
+    assert.equal(repoActivity([merged(200), null], now), null, 'GitHub left out a merge, so "quiet" could be wrong');
 });
