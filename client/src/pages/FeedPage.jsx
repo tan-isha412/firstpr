@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpRight, RotateCcw, Star } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES } from '../constants';
-import IssueCard from '../components/IssueCard';
+import ProjectIssues from '../components/ProjectIssues';
 import Landing from '../components/Landing';
 import FeedGate from '../components/FeedGate';
 import SkeletonRow from '../components/SkeletonRow';
@@ -23,6 +23,14 @@ const STAR_OPTIONS = [
 // Someone who signed in on this browser before sees the feed's loading rows during the sign-in check, but not for
 // longer than this: a sleeping server must not hide the landing page. Everyone else sees the landing page at once.
 const LANDING_WAIT_MS = 400;
+
+// The list as projects, in the order the server sent them
+function byProject(issues)
+{
+    const projects = new Map();
+    for (const i of issues) projects.set(i.repo, [...(projects.get(i.repo) ?? []), i]);
+    return [...projects];
+}
 
 // "/" is two pages: the landing page when signed out, the feed when signed in.
 export default function FeedPage()
@@ -171,6 +179,7 @@ function Feed()
         finally { setLoadingMore(false); }
     }
 
+    const projects = byProject(issues);
     const filtered = stars !== '10' || hideClaimed || hideQuiet;
     function resetFilters()
     {
@@ -189,6 +198,7 @@ function Feed()
             </div>
             <p className="page-lede">
                 Open, unassigned, no linked pull request, active in the last 30 days. Issues someone already asked for are marked.
+                {' '}Projects with active maintainers come first. In each project, issues nobody asked for come first, then the newest activity.
             </p>
             {user && (
                 <p className="feed-langs">
@@ -244,7 +254,7 @@ function Feed()
 
             {/* One short sentence for screen readers, not the whole list */}
             <p className="visually-hidden" role="status">
-                {status === 'loading' ? 'Loading issues' : status === 'ready' ? `${issues.length} ${current} issues shown` : ''}
+                {status === 'loading' ? 'Loading issues' : status === 'ready' ? `${projects.length} projects with ${issues.length} ${current} issues` : ''}
             </p>
             <div aria-busy={status === 'loading'}>
                 {status === 'loading' && [0, 1, 2, 3, 4].map((i) => <SkeletonRow key={i} width={`${60 + ((i * 13) % 30)}%`} />)}
@@ -267,9 +277,9 @@ function Feed()
                     </div>
                 )}
                 {status === 'ready' && issues.length > 0 && (
-                    <ul className="issue-list">
-                        {issues.map((issue) => (
-                            <IssueCard key={issue.githubIssueID} issue={issue} savedId={savedIds?.get(issue.githubIssueID)} />
+                    <ul className="project-list">
+                        {projects.map(([repo, list]) => (
+                            <ProjectIssues key={`${language}${filters}${repo}`} repo={repo} issues={list} savedIds={savedIds} />
                         ))}
                     </ul>
                 )}
@@ -278,7 +288,7 @@ function Feed()
             {status === 'ready' && (hasMore || moreError) && (
                 <div className="load-more">
                     <button className="btn btn-secondary" onClick={getMorePage} disabled={loadingMore}>
-                        {loadingMore ? 'Loading…' : moreError ? 'Try again' : 'Show more issues'}
+                        {loadingMore ? 'Loading…' : moreError ? 'Try again' : 'Show more projects'}
                     </button>
                 </div>
             )}

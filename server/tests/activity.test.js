@@ -14,6 +14,13 @@ test('a merge in the last 30 days is active, and counts outside contributors', (
     assert.equal(a.recentMerged, 3);
 });
 
+test("a bot's merges show that someone looks after the repo, but a bot is not an outside contributor", () =>
+{
+    const bot = { ...merged(1), author: { __typename: 'Bot' } };
+    const a = repoActivity([bot, bot, merged(200)], now);
+    assert.deepEqual([a.level, a.outsideMerged, a.recentMerged], ['active', 1, 1]);
+});
+
 test('the last merge 1 to 4 months ago is slow, older or never is quiet', () =>
 {
     assert.equal(repoActivity([merged(60)], now).level, 'slow');

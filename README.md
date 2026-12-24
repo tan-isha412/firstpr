@@ -12,7 +12,7 @@ Most "good first issues" are already taken, vague, or written for people who kno
 
 | Step | What FirstPR does |
 |---|---|
-| **Find** | A feed of open good first issues in the languages you read, without an assignee or a linked PR, updated in the last 30 days |
+| **Find** | A feed of open good first issues in the languages you read, without an assignee or a linked PR, updated in the last 30 days. Grouped by project: active maintainers first, two issues each, and a button for all the others |
 | **Understand** | Explains the issue in plain English: what's asked, how hard it is, first steps, files to read, questions for the maintainer. When the repo has been read, the explanation is grounded in its actual code and docs |
 | **Ask** | A chat about the issue. Answers stream in word by word and use the repo's code. It explains and points, but it won't write the fix |
 | **Get unstuck** | A 3-step hint ladder: a nudge, then a direction, then a specific pointer. Never the solution |

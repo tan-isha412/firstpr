@@ -137,7 +137,9 @@ async function fetchIssue(url)                   //creates a request to github A
   };
 }
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 20;                  // the plain search: issues per page
+const PROJECTS_PER_PAGE = 10;
+const MAX_FEED_PAGE = 50;              // at most 500 issues are read, so this shows every project
 const STAR_LEVELS = [10, 100, 1000];   // the feed's star filters; 10+ is the default and drops empty/spam repos
 const GRAPHQL_BATCH = 100;             // issues per GitHub GraphQL search call (its maximum)
 const MAX_BATCHES = 5;                 // per language per cache window: at most 500 issues read
@@ -190,7 +192,7 @@ const SEARCH_GQL = `query($q: String!, $after: String) {
       databaseId number title url updatedAt
       labels(first: 10) { nodes { name } }
       repository { nameWithOwner stargazerCount
-        pullRequests(first: 10, states: MERGED, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { mergedAt authorAssociation } } }
+        pullRequests(first: 10, states: MERGED, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { mergedAt authorAssociation author { __typename } } } }
       comments(last: 8) { totalCount nodes { body createdAt authorAssociation author { login } } }
     } }
   }
@@ -238,10 +240,12 @@ async function graphqlBatch(language, after)
   return { issues, cursor: pageInfo.endCursor, done: !pageInfo.hasNextPage };
 }
 
-// One pool per language, filled 100 at a time as filters need more; every filter reads the same pool.
-// When a pool is older than FEED_TTL_MS it is still served while a fresh one loads in the background,
-// so nobody waits ~5 s for GitHub. Only a pool older than FEED_STALE_MAX_MS is too old to show.
+// One pool per language, read 100 issues at a time; every filter reads the same pool. A project's issue count
+// is only right when the whole pool is read, so a refresh reads all of it (up to MAX_BATCHES) in the background and
+// then swaps it in. An expired pool is still served meanwhile, so nobody waits for GitHub (~5 s per batch).
+// Only a pool older than FEED_STALE_MAX_MS is too old to show.
 const newPool = () => ({ items: [], cursor: null, done: false, batches: 0, expiresAt: Date.now() + FEED_TTL_MS, pending: null });
+const poolComplete = (pool) => pool.done || pool.batches >= MAX_BATCHES;
 function addBatch(pool, b)
 {
   const seen = new Set(pool.items.map((i) => i.githubIssueID));
@@ -250,46 +254,58 @@ function addBatch(pool, b)
   pool.done = b.done;
   pool.batches += 1;
 }
+// Reads the next 100 issues. Two requests at once share one GitHub call.
+function readMore(pool, language)
+{
+  pool.pending ??= graphqlBatch(language, pool.cursor).then((b) => addBatch(pool, b)).finally(() => { pool.pending = null; });
+  return pool.pending;
+}
+async function readAll(pool, language)
+{
+  while (!poolComplete(pool)) await readMore(pool, language);
+}
+const usablePool = (language) =>
+{
+  const pool = feedCache.get(language);
+  return pool && Date.now() - pool.expiresAt < FEED_STALE_MAX_MS ? pool : null;
+};
 
-// Loads the first 100 issues into a new pool and swaps it in. One refresh per language at a time.
+// Loads a fresh pool. One refresh per language at a time. With nothing to show yet, the first 100 issues are
+// used at once and the rest follow; otherwise the old pool stays until the new one is complete.
 const refreshing = new Map();
 function refreshPool(language)
 {
   if (!refreshing.has(language))
   {
     const fresh = newPool();
-    refreshing.set(language, graphqlBatch(language, null)
-      .then((b) => { addBatch(fresh, b); feedCache.set(language, fresh); })
-      .finally(() => refreshing.delete(language)));
+    const load = async () =>
+    {
+      await readMore(fresh, language);
+      if (!usablePool(language))
+      {
+        feedCache.set(language, fresh);
+        readAll(fresh, language).catch((err) => console.error(`feed for ${language} is incomplete: ${err.message}`));
+        return;
+      }
+      await readAll(fresh, language);
+      feedCache.set(language, fresh);
+    };
+    refreshing.set(language, load().finally(() => refreshing.delete(language)));
   }
   return refreshing.get(language);
 }
 
-async function fillPool(language, need, keep)
+async function getPool(language)
 {
-  let pool = feedCache.get(language);
-  if (pool && pool.expiresAt <= Date.now())
-  {
-    if (Date.now() - pool.expiresAt < FEED_STALE_MAX_MS)
-      refreshPool(language).catch((err) => console.error(`feed refresh for ${language} failed: ${err.message}`));
-    else pool = null;                                     // far too old: load fresh before answering
-  }
-  if (!pool)
-  {
-    await refreshPool(language);
-    pool = feedCache.get(language);
-  }
-  while (pool.items.filter(keep).length < need && !pool.done && pool.batches < MAX_BATCHES)
-  {
-    // two requests at once share one GitHub call
-    pool.pending ??= graphqlBatch(language, pool.cursor).then((b) => addBatch(pool, b)).finally(() => { pool.pending = null; });
-    await pool.pending;
-  }
-  return pool;
+  const pool = usablePool(language);
+  if (!pool) await refreshPool(language);                  // nothing yet, or far too old: load fresh before answering
+  else if (pool.expiresAt <= Date.now())
+    refreshPool(language).catch((err) => console.error(`feed refresh for ${language} failed: ${err.message}`));
+  return feedCache.get(language);
 }
 
 // Keeps every feed language loaded while the API runs, so the feed never waits on GitHub.
-// About 5 GitHub calls every FEED_TTL_MS. Only with a token (the plain search has no pool).
+// At most 25 GitHub calls (about 75 of the token's 5,000 points an hour) every FEED_TTL_MS. Only with a token (the plain search has no pool).
 function keepFeedWarm()
 {
   if (!process.env.GITHUB_API_TOKEN) return;
@@ -299,16 +315,53 @@ function keepFeedWarm()
   setInterval(warm, FEED_TTL_MS - 60 * 1000).unref();      // a minute before the old pool runs out
 }
 
+// The feed's order. Lower comes first.
+const claimRank = (i) => (!i.claim ? 0 : i.claim.stale ? 1 : 2);
+const newestFirst = (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+// A free issue where maintainers merge often, then where reviews are slow (or nothing is known), then projects
+// where someone asked for every issue, and quiet projects last. The same order as the landing page (pickPreview.js).
+const ACTIVITY_RANK = { active: 0, slow: 1, quiet: 4 };
+const projectRank = ({ issues: [best] }) => (ACTIVITY_RANK[best.activity?.level] ?? 1) + (best.claim ? 2 : 0);
+const mergesOutsiders = ({ issues: [i] }) => (i.activity?.outsideMerged > 0 ? 1 : 0);
+const starTier = ({ issues: [i] }) => STAR_LEVELS.filter((n) => i.stars >= n).length;
+
+// Groups issues by project. In a project: issues nobody asked for first, then the most recently updated.
+function groupByProject(issues)
+{
+  const projects = new Map();
+  for (const i of issues)
+  {
+    if (!projects.has(i.repo)) projects.set(i.repo, { repo: i.repo, issues: [] });
+    projects.get(i.repo).issues.push(i);
+  }
+  for (const p of projects.values()) p.issues.sort((a, b) => claimRank(a) - claimRank(b) || newestFirst(a, b));
+  return [...projects.values()].sort((a, b) => projectRank(a) - projectRank(b)
+    || mergesOutsiders(b) - mergesOutsiders(a)
+    || starTier(b) - starTier(a)
+    || newestFirst(a.issues[0], b.issues[0]));
+}
+
 // minStars: one of STAR_LEVELS. hideClaimed: leave out issues someone recently asked for.
-// In a page, issues nobody asked for come first.
+// A page is PROJECTS_PER_PAGE projects with ALL their matching issues, one project after the other. So no project
+// can fill the feed, and the page can say how many more issues a project has, and show them.
 async function searchGoodFirstIssue({ language, page, minStars = STAR_LEVELS[0], hideClaimed = false, hideQuiet = false })
 {
   if (!process.env.GITHUB_API_TOKEN || (rejected.token === process.env.GITHUB_API_TOKEN && rejected.until > Date.now()))
     return searchRest({ language, page });
   const keep = (i) => i.stars >= minStars && !(hideClaimed && i.claim && !i.claim.stale) && !(hideQuiet && i.activity?.level === 'quiet');
-  const end = page * PAGE_SIZE;
+  const end = page * PROJECTS_PER_PAGE;
   let pool;
-  try { pool = await fillPool(language, end + 1, keep); }
+  let projects;
+  try
+  {
+    pool = await getPool(language);
+    projects = groupByProject(pool.items.filter(keep));
+    while (projects.length <= end && !poolComplete(pool))
+    {
+      await readMore(pool, language);
+      projects = groupByProject(pool.items.filter(keep));
+    }
+  }
   catch (err)
   {
     if (!err.badToken) throw err;
@@ -317,12 +370,10 @@ async function searchGoodFirstIssue({ language, page, minStars = STAR_LEVELS[0],
     Object.assign(rejected, { token: process.env.GITHUB_API_TOKEN, until: Date.now() + 60 * 60 * 1000 });
     return searchRest({ language, page });
   }
-  const matching = pool.items.filter(keep);
-  // Within a page: free issues in repos where PRs get merged first; claimed or quiet ones last
-  const rank = (i) => (!i.claim ? 0 : i.claim.stale ? 1 : 2) * 2 + (i.activity?.level === 'quiet' ? 1 : 0);
-  const issues = matching.slice(end - PAGE_SIZE, end).sort((a, b) => rank(a) - rank(b));
-  const hasMore = page < 10 && (matching.length > end || (!pool.done && pool.batches < MAX_BATCHES));
-  return { issues, hasMore };
+  return {
+    issues: projects.slice(end - PROJECTS_PER_PAGE, end).flatMap((p) => p.issues),
+    hasMore: projects.length > end,
+  };
 }
 
 async function findLinkedPR({ repo, number, username })
@@ -470,4 +521,4 @@ async function getHeadSha(repo)
     const [latest] = await res.json();
     return latest?.sha ?? null;
 }
-module.exports = { keepFeedWarm, parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, STAR_LEVELS, feedCache,getRepoFiles,downloadFile,fetchFileText,firstFound,getProjectDocs,getHeadSha};
+module.exports = { keepFeedWarm, groupByProject, parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, MAX_FEED_PAGE, STAR_LEVELS, feedCache,getRepoFiles,downloadFile,fetchFileText,firstFound,getProjectDocs,getHeadSha};

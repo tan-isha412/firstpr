@@ -3,7 +3,7 @@ const { test, expect } = require('./fixtures');
 async function openSavedIssue(page)
 {
     await page.goto('/');
-    const row = page.getByRole('listitem').filter({ hasText: 'Cart badge says' });
+    const row = page.locator('.issue-row').filter({ hasText: 'Cart badge says' });
     await row.getByRole('button', { name: 'Save' }).click();
     await row.getByRole('link', { name: 'Get started' }).click();   // straight to the issue's page
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Cart badge says');
