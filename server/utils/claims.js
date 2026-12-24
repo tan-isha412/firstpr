@@ -33,8 +33,8 @@ function findClaim(comments, now = Date.now())
     let claim = null;
     for (const c of comments ?? [])
     {
-        const login = c.author?.login ?? '';
-        if (!c.body || isBot(login) || MAINTAINER.has(c.authorAssociation)) continue;
+        const login = c?.author?.login ?? '';
+        if (!c?.body || isBot(login) || MAINTAINER.has(c.authorAssociation)) continue;
         if (claim && claim.login === login && RELEASE_PATTERNS.some((p) => p.test(c.body)))
         {
             claim = null;

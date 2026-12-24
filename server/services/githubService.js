@@ -2,7 +2,8 @@ const httpError = require('../utils/httpError');   // already there
 const { findClaim } = require('../utils/claims');
 const { repoActivity } = require('../utils/activity');
 const feedCache = new Map();
-const FEED_TTL_MS = 10 * 60 * 1000;
+const FEED_TTL_MS = 20 * 60 * 1000;
+const FEED_RETRY_MS = 2 * 60 * 1000;        // after a failed refresh, leave GitHub alone for a while
 const FEED_STALE_MAX_MS = 60 * 60 * 1000;   // an expired pool is shown while it refreshes, up to an hour past its time
 const FEED_LANGUAGES = ['javascript', 'typescript', 'python', 'java', 'go'];
 const ISSUE_URL_REGEX =
@@ -139,16 +140,22 @@ async function fetchIssue(url)                   //creates a request to github A
 
 const PAGE_SIZE = 20;                  // the plain search: issues per page
 const PROJECTS_PER_PAGE = 10;
-const MAX_FEED_PAGE = 50;              // at most 500 issues are read, so this shows every project
+const MAX_FEED_PAGE = 50;              // more than enough: a language has about 60 to 130 projects
 const STAR_LEVELS = [10, 100, 1000];   // the feed's star filters; 10+ is the default and drops empty/spam repos
-const GRAPHQL_BATCH = 100;             // issues per GitHub GraphQL search call (its maximum)
-const MAX_BATCHES = 5;                 // per language per cache window: at most 500 issues read
+// What a language's feed reads from GitHub, in this order: at most 300 older issues, then at most 500 from the plain
+// search. The plain search returns almost only issues from the last few days, so well-known projects are often missing.
+// The older ones are 15 days to a year old. The most recently updated come first: without that order, few are in
+// projects with stars. 50 a call: with 100, GitHub sometimes leaves out comments and merges.
+const SOURCES = [
+  { size: 50, batches: 6, query: () => ` created:${daysAgo(365)}..${daysAgo(15)} sort:updated-desc` },
+  { size: 100, batches: 5, query: () => '' },
+];
 const rejected = { token: null, until: 0 };   // after GitHub rejects a token, use the plain search for a while
 
+const daysAgo = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 function feedQuery(language)
 {
-  const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  return `is:issue is:open label:"good first issue" language:${language} no:assignee -linked:pr archived:false updated:>=${since}`;
+  return `is:issue is:open label:"good first issue" language:${language} no:assignee -linked:pr archived:false updated:>=${daysAgo(30)}`;
 }
 
 // Without a token (local dev, tests): GitHub's REST search. No stars and no claim check there.
@@ -184,9 +191,9 @@ async function searchRest({ language, page })
 }
 
 // With a token: one GraphQL search returns each issue with its repo's stars and latest comments.
-// The issue search has no stars filter, so FirstPR reads up to 500 issues and filters them itself.
-const SEARCH_GQL = `query($q: String!, $after: String) {
-  search(type: ISSUE, query: $q, first: ${GRAPHQL_BATCH}, after: $after) {
+// The issue search has no stars filter, so FirstPR reads up to 800 issues (SOURCES) and filters them itself.
+const SEARCH_GQL = `query($q: String!, $size: Int!, $after: String) {
+  search(type: ISSUE, query: $q, first: $size, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on Issue {
       databaseId number title url updatedAt
@@ -198,7 +205,7 @@ const SEARCH_GQL = `query($q: String!, $after: String) {
   }
 }`;
 
-async function graphqlBatch(language, after)
+async function graphqlBatch(language, source, after)
 {
   let res;
   try
@@ -206,7 +213,7 @@ async function graphqlBatch(language, after)
     res = await fetch('https://api.github.com/graphql', {
       method: 'POST',
       headers: { ...githubHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: SEARCH_GQL, variables: { q: feedQuery(language), after } }),
+      body: JSON.stringify({ query: SEARCH_GQL, variables: { q: feedQuery(language) + source.query(), size: source.size, after } }),
       signal: AbortSignal.timeout(10000),
     });
   }
@@ -224,45 +231,60 @@ async function graphqlBatch(language, after)
   if (!res.ok || !data?.data?.search)
     throw httpError(502, 'GitHub API error');
   const { nodes, pageInfo } = data.data.search;
-  const issues = nodes.filter((n) => n?.databaseId).map((n) => ({
+  const issues = nodes.filter((n) => n?.databaseId && n.repository).map((n) => ({
     githubIssueID: String(n.databaseId),
     repo: n.repository.nameWithOwner,
     number: n.number,
     title: n.title,
     labels: n.labels.nodes.map((l) => l.name),
     url: n.url,
-    comments: n.comments.totalCount,
+    comments: n.comments?.totalCount ?? 0,
     updatedAt: n.updatedAt,
     stars: n.repository.stargazerCount,
-    claim: findClaim(n.comments.nodes),     // comment text stays on the server
+    claim: findClaim(n.comments?.nodes),    // comment text stays on the server
     activity: repoActivity(n.repository.pullRequests?.nodes),
   }));
   return { issues, cursor: pageInfo.endCursor, done: !pageInfo.hasNextPage };
 }
 
-// One pool per language, read 100 issues at a time; every filter reads the same pool. A project's issue count
-// is only right when the whole pool is read, so a refresh reads all of it (up to MAX_BATCHES) in the background and
+// One pool per language, read 50 or 100 issues at a time; every filter reads the same pool. A project's issue count
+// is only right when the whole pool is read, so a refresh reads all of it (every source) in the background and
 // then swaps it in. An expired pool is still served meanwhile, so nobody waits for GitHub (~5 s per batch).
 // Only a pool older than FEED_STALE_MAX_MS is too old to show.
-const newPool = () => ({ items: [], cursor: null, done: false, batches: 0, expiresAt: Date.now() + FEED_TTL_MS, pending: null });
-const poolComplete = (pool) => pool.done || pool.batches >= MAX_BATCHES;
+const newPool = () => ({ items: [], source: 0, batches: 0, cursor: null, expiresAt: Date.now() + FEED_TTL_MS, pending: null });
+const poolComplete = (pool) => pool.source >= SOURCES.length;
 function addBatch(pool, b)
 {
   const seen = new Set(pool.items.map((i) => i.githubIssueID));
   pool.items.push(...b.issues.filter((i) => !seen.has(i.githubIssueID)));
   pool.cursor = b.cursor;
-  pool.done = b.done;
   pool.batches += 1;
+  if (b.done || pool.batches >= SOURCES[pool.source].batches)      // on to the next source, from its start
+    Object.assign(pool, { source: pool.source + 1, batches: 0, cursor: null });
 }
-// Reads the next 100 issues. Two requests at once share one GitHub call.
+// Reads the next batch. Two requests at once share one GitHub call. One bad answer from GitHub shouldn't cost the
+// whole refresh, so it is asked twice, but not after a rate limit (503) or a rejected token.
 function readMore(pool, language)
 {
-  pool.pending ??= graphqlBatch(language, pool.cursor).then((b) => addBatch(pool, b)).finally(() => { pool.pending = null; });
+  const read = () => graphqlBatch(language, SOURCES[pool.source], pool.cursor);
+  const readAgain = (err) => { if (err.badToken || err.statusCode === 503) throw err; return read(); };
+  pool.pending ??= read().catch(readAgain).then((b) => addBatch(pool, b)).finally(() => { pool.pending = null; });
   return pool.pending;
+}
+// Background reads take turns, one GitHub call at a time for all languages together. Five languages at once hit
+// GitHub's secondary rate limit (measured), which also blocks the token's other calls. A visitor who needs the next
+// batch doesn't wait for a turn.
+let turn = Promise.resolve();
+function inTurn(fn)
+{
+  const result = turn.then(fn);
+  turn = result.catch(() => {});
+  return result;
 }
 async function readAll(pool, language)
 {
-  while (!poolComplete(pool)) await readMore(pool, language);
+  while (!poolComplete(pool))
+    await inTurn(() => (poolComplete(pool) ? null : readMore(pool, language)));      // a visitor may have read the rest meanwhile
 }
 const usablePool = (language) =>
 {
@@ -270,7 +292,7 @@ const usablePool = (language) =>
   return pool && Date.now() - pool.expiresAt < FEED_STALE_MAX_MS ? pool : null;
 };
 
-// Loads a fresh pool. One refresh per language at a time. With nothing to show yet, the first 100 issues are
+// Loads a fresh pool. One refresh per language at a time. With nothing to show yet, the first batch is
 // used at once and the rest follow; otherwise the old pool stays until the new one is complete.
 const refreshing = new Map();
 function refreshPool(language)
@@ -280,17 +302,27 @@ function refreshPool(language)
     const fresh = newPool();
     const load = async () =>
     {
-      await readMore(fresh, language);
       if (!usablePool(language))
       {
+        await readMore(fresh, language);
         feedCache.set(language, fresh);
-        readAll(fresh, language).catch((err) => console.error(`feed for ${language} is incomplete: ${err.message}`));
+        readAll(fresh, language).catch((err) =>
+        {
+          console.error(`feed for ${language} is incomplete: ${err.message}`);
+          Object.assign(fresh, { expiresAt: Date.now(), retryAt: Date.now() + FEED_RETRY_MS });      // load it again soon
+        });
         return;
       }
       await readAll(fresh, language);
       feedCache.set(language, fresh);
     };
-    refreshing.set(language, load().finally(() => refreshing.delete(language)));
+    const failed = (err) =>
+    {
+      const old = feedCache.get(language);
+      if (old) old.retryAt = Date.now() + FEED_RETRY_MS;
+      throw err;
+    };
+    refreshing.set(language, load().catch(failed).finally(() => refreshing.delete(language)));
   }
   return refreshing.get(language);
 }
@@ -299,13 +331,13 @@ async function getPool(language)
 {
   const pool = usablePool(language);
   if (!pool) await refreshPool(language);                  // nothing yet, or far too old: load fresh before answering
-  else if (pool.expiresAt <= Date.now())
+  else if (pool.expiresAt <= Date.now() && !(pool.retryAt > Date.now()))
     refreshPool(language).catch((err) => console.error(`feed refresh for ${language} failed: ${err.message}`));
   return feedCache.get(language);
 }
 
 // Keeps every feed language loaded while the API runs, so the feed never waits on GitHub.
-// At most 25 GitHub calls (about 75 of the token's 5,000 points an hour) every FEED_TTL_MS. Only with a token (the plain search has no pool).
+// At most 55 GitHub calls (135 of the token's 5,000 points an hour, about 4 minutes) every FEED_TTL_MS. Only with a token (the plain search has no pool).
 function keepFeedWarm()
 {
   if (!process.env.GITHUB_API_TOKEN) return;

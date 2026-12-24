@@ -140,6 +140,9 @@ const github = {
     feed: {},                // language → search results (issues as GitHub sends them)
     gqlFeed: {},             // language → GraphQL search nodes (issues with stars and comments)
     gqlCalls: 0,
+    gqlQueries: [],          // the variables of each GraphQL search
+    gqlFailures: 0,          // the next n GraphQL searches fail
+    gqlDelay: 0, gqlNow: 0, gqlMost: 0,      // how long a search takes (ms), and how many ran at the same time
     profile: { id: 4242, login: 'octo-tester', avatar_url: 'https://avatars.githubusercontent.com/u/4242', email: 'octo@example.com' },
     calls: 0,
     addIssue({ repo = 'acme/widgets', number = 1, title = 'Search ignores capital letters', body = 'Searching "Apple" does not find "apple".', id, pullRequest = false } = {})
@@ -171,10 +174,18 @@ globalThis.fetch = async (input, init) =>
         if (init?.headers?.Authorization === 'Bearer revoked-token') return json({ message: 'Bad credentials' }, 401);
         const { variables } = JSON.parse(init?.body ?? "{}");
         const language = (variables.q.match(/language:(\w+)/) || [])[1];
-        const all = github.gqlFeed[language] ?? [];
+        // Like GitHub: created:A..B finds only the issues from those days. A fake issue without createdAt is new.
+        const range = variables.q.match(/ created:(\S+)\.\.(\S+)/);
+        const day = (n) => (n?.createdAt ?? new Date().toISOString()).slice(0, 10);
+        const all = (github.gqlFeed[language] ?? []).filter((n) => !range || (day(n) >= range[1] && day(n) <= range[2]));
         const start = variables.after ? Number(variables.after) : 0;
-        const nodes = all.slice(start, start + 100);
-        return json({ data: { search: { pageInfo: { hasNextPage: start + 100 < all.length, endCursor: String(start + 100) }, nodes } } });
+        const end = start + variables.size;
+        github.gqlQueries.push(variables);
+        github.gqlMost = Math.max(github.gqlMost, ++github.gqlNow);
+        if (github.gqlDelay) await new Promise((r) => setTimeout(r, github.gqlDelay));
+        github.gqlNow -= 1;
+        if (github.gqlFailures > 0) { github.gqlFailures -= 1; return json({}, 502); }
+        return json({ data: { search: { pageInfo: { hasNextPage: end < all.length, endCursor: String(end) }, nodes: all.slice(start, end) } } });
     }
     if (url.hostname === 'api.github.com')
     {

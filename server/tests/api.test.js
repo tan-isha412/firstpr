@@ -24,7 +24,7 @@ const used = async (user) => (await User.findById(user._id)).aiUsage?.count ?? 0
 
 describe('feed', () =>
 {
-    // 'go' is used only here, so the feed cache (10 min, per language) can't mix with other tests
+    // 'go' is used only here, so the feed cache (one per language) can't mix with other tests
     github.feed.go = Array.from({ length: 5 }, (_, i) => ({
         id: 7000 + i, number: i + 1, title: `Go issue ${i + 1}`, html_url: `https://github.com/gopher/tools/issues/${i + 1}`,
         repository_url: 'https://api.github.com/repos/gopher/tools', labels: [{ name: 'good first issue' }], comments: 0,
@@ -172,6 +172,72 @@ describe('feed', () =>
         assert.equal(numbers.at(-1), 1, 'the one someone asked for is last');
         const preview = await request(app).get('/api/issues/feed?language=javascript').expect(200);
         assert.equal(new Set(preview.body.issues.map((i) => i.repo)).size, 3);
+    }));
+
+    test('background reads never overlap, and after a failed refresh the old list stays and GitHub gets a rest', () => withToken(async () =>
+    {
+        const { feedCache } = require('../services/githubService');
+        const cookie = cookieFor(await makeUser());
+        const feed = async (language) => (await request(app).get(`/api/issues/feed?language=${language}`).set('Cookie', cookie).expect(200)).body.issues.length;
+        const settle = () => new Promise((r) => setTimeout(r, 150));
+        const languages = ['java', 'python', 'javascript'];
+        const shown = {};
+        for (const l of languages) shown[l] = await feed(l);
+        await settle();
+
+        for (const l of languages) feedCache.get(l).expiresAt = Date.now() - 1000;
+        Object.assign(github, { gqlDelay: 5, gqlMost: 0 });
+        const pools = languages.map((l) => feedCache.get(l));
+        for (const l of languages) assert.equal(await feed(l), shown[l]);
+        await settle();
+        assert.ok(languages.every((l, i) => feedCache.get(l) !== pools[i]), 'every language was refreshed');
+        assert.equal(github.gqlMost, 1, 'one GitHub call at a time');
+        github.gqlDelay = 0;
+
+        feedCache.get('java').expiresAt = Date.now() - 1000;
+        github.gqlFailures = 2;                          // the read and its second try
+        assert.equal(await feed('java'), shown.java);
+        await settle();
+        assert.equal(github.gqlFailures, 0);
+        const calls = github.gqlCalls;
+        assert.equal(await feed('java'), shown.java, 'the old list is still there');
+        await settle();
+        assert.equal(github.gqlCalls, calls, 'no new try right away');
+    }));
+
+    test('older issues that are still active are read first; GitHub failing once or leaving parts out does not break the feed', () => withToken(async () =>
+    {
+        // the language's own pool is replaced, so this test can't mix with the one that uses 'go'
+        const { feedCache } = require('../services/githubService');
+        const old = (n, days) => ({ ...node(n), createdAt: new Date(Date.now() - days * 86400e3).toISOString() });
+        const before = github.gqlFeed.go;
+        const cookie = cookieFor(await makeUser());
+        const complete = async () => { for (let i = 0; i < 100 && feedCache.get('go').source < 2; i++) await new Promise((r) => setTimeout(r, 10)); };
+        try
+        {
+            // 1000 new issues first, then 60 older ones: the plain search stops at 500 and never gets to those
+            github.gqlFeed.go = [...Array.from({ length: 1000 }, (_, i) => ({ ...node(1), databaseId: 30000 + i, number: 5000 + i })),
+                ...Array.from({ length: 60 }, (_, i) => ({ ...old(601, 40), databaseId: 40000 + i, number: 7000 + i })), old(611, 5), old(613, 500),
+                { ...old(617, 90), comments: { totalCount: 2, nodes: [null, null] }, repository: { ...node(617).repository, pullRequests: { nodes: [null] } } }];
+            github.gqlQueries.length = 0;
+            github.gqlFailures = 1;                      // the first read fails: it is tried again
+            await request(app).get('/api/issues/feed?language=go').set('Cookie', cookie).expect(200);
+            await complete();
+            const all = await wholeFeed('go', cookie);
+            assert.equal(github.gqlFailures, 0);
+            assert.equal(all.filter((i) => i.repo === 'jv/r601').length, 60, 'all the older ones, from two batches');
+            assert.equal(all.filter((i) => i.repo === 'jv/r1').length, 500, 'and as many new ones as before');
+            assert.equal(all.some((i) => i.repo === 'jv/r613'), false, 'nothing older than a year');
+            assert.equal(all.find((i) => i.repo === 'jv/r617').activity, null, 'left out by GitHub: unknown, not quiet');
+            assert.match(github.gqlQueries[0].q, / created:\S+ sort:updated-desc$/);
+            assert.equal(github.gqlQueries[0].size, 50);
+        }
+        finally
+        {
+            github.gqlFeed.go = before;
+            github.gqlFailures = 0;
+            feedCache.delete('go');
+        }
     }));
 
     test('a rejected GitHub token falls back to the plain search instead of breaking the feed', async () =>
