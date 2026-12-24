@@ -62,3 +62,33 @@ test('before opening a PR: a checklist that remembers ticks, and a description t
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     expect(copied).toMatch(/^Fixes #\d+\r?\n\r?\n## What changed/);   // Windows clipboards use \r\n
 });
+
+// The worker isn't part of these tests, so the status answer is a made-up one with the API's shape
+test('reading the code: the page says when a pause ends, before and after paying, and when a failed read tries again', async ({ page, signIn }) =>
+{
+    let answer;
+    await page.route('**/api/repos/status?**', (route) => route.fulfill({ json: answer }));
+    const at = (daysAhead, h, m, s = 0) => { const d = new Date(); d.setDate(d.getDate() + daysAhead); d.setHours(h, m, s, 0); return d.toISOString(); };
+    const pause = { until: at(1, 13, 29, 59), reason: 'gemini' };          // Gemini's times end a second early: shown as 1:30
+    const panel = page.getByRole('region', { name: 'Code that matches this issue' });
+
+    answer = { status: 'not_indexed', pause };
+    await signIn('student');
+    await openSavedIssue(page);
+    await expect(panel).toContainText(/the read starts after 1:30\sPM tomorrow/);
+    await expect(panel.getByRole('button', { name: /Read the code/ })).toBeVisible();
+
+    answer = { status: 'queued', source: 'user', position: 2, queuedAt: at(-1, 9, 0), pause };
+    await page.reload();
+    await expect(panel).toContainText(/number 2\. Today's limit for reading code is used up, so the line moves again at 1:30\sPM tomorrow/);
+    await expect(panel).not.toContainText('a few minutes');
+
+    answer = { status: 'queued', source: 'user', position: 1, queuedAt: at(1, 9, 0), error: 'Could not read the repository' };
+    await page.reload();
+    await expect(panel).toContainText(/The last try didn't work: Could not read the repository\. FirstPR tries again by itself at 9:00\sAM tomorrow/);
+    await expect(panel).not.toContainText('limit');
+
+    answer = { status: 'queued', source: 'user', position: 1, queuedAt: at(-1, 9, 0) };
+    await page.reload();
+    await expect(panel).toContainText('The read takes a few minutes once it starts');
+});

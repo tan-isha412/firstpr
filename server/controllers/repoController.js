@@ -2,6 +2,7 @@ const {RepoIndex}=require('../models/RepoIndex');
 const httpError=require('../utils/httpError');
 const { chargeAi } = require('../services/quotaService');
 const { markUsed } = require('../services/indexService');
+const { currentPause } = require('../services/pauseService');
 async function startIndex(req,res,next)
 {
     const {repo}=req.body;
@@ -40,6 +41,7 @@ async function getIndexStatus(req,res,next)
     const existing = await RepoIndex.findOne({ repo: repo.toLowerCase() });
     if (existing?.chunkCount > 0 && existing.status !== 'ready')     // NEW: a refresh is running, but the old index still works
         return res.json({ ...existing.toObject(), status: 'ready', updating: true });
+    const pause = await currentPause();                              // the worker reads nothing until then; shown before paying too
     if (existing?.status === 'queued')
     {
         const ahead = await RepoIndex.countDocuments({
@@ -47,8 +49,8 @@ async function getIndexStatus(req,res,next)
             source: 'user',
             queuedAt: { $lt: existing.queuedAt },
         });
-        return res.json({ ...existing.toObject(), position: ahead + 1 });
+        return res.json({ ...existing.toObject(), position: ahead + 1, pause });
     }
-    return res.json(existing ?? { status: 'not_indexed' });
+    return res.json({ ...(existing?.toObject() ?? { status: 'not_indexed' }), pause });
 }
 module.exports={startIndex,getIndexStatus};
