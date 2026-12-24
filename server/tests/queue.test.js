@@ -34,6 +34,20 @@ test('claim order: users first (oldest first, abandoned jobs included), then pre
     assert.ok(abandoned.lockedUntil > later(14));
 });
 
+// Rows from before the queue (added Dec 20, 2026) say 'indexing' but have no lease, no queuedAt and no source.
+// A comparison with a date never matches a missing one, so they waited for ever.
+test("a job left at 'indexing' without a lease is taken, by one worker only", async () =>
+{
+    await RepoIndex.collection.insertMany([
+        { repo: 'a/before-queue', status: 'indexing', chunkCount: 0 },
+        { repo: 'a/null-lease', status: 'indexing', lockedUntil: null, source: 'user' },
+    ]);
+    const jobs = (await Promise.all(Array.from({ length: 6 }, () => claimNextJob()))).filter(Boolean);
+    assert.deepEqual(jobs.map((j) => j.repo).sort(), ['a/before-queue', 'a/null-lease']);
+    assert.ok(jobs.every((j) => j.lockId && j.lockedUntil > later(14)));
+    assert.equal(await claimNextJob(), null);                       // both have a lease now
+});
+
 test('ten workers racing for one job: exactly one gets it', async () =>
 {
     await RepoIndex.create({ repo: 'a/one', status: 'queued', queuedAt: ago(1) });
