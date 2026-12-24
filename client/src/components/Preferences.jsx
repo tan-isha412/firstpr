@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
+import { rememberFeedSearch } from '../utils/feedSearch';
 import { LANGUAGES, SKILL_LEVELS } from '../constants';
 
 const SKILL_HELP = {
@@ -34,6 +35,7 @@ export default function Preferences({ onSaved, submitLabel = 'Save preferences' 
         {
             const data = await apiCall('/auth/me', { method: 'PATCH', body: JSON.stringify({ languages, skillLevel }) });
             setUser(data.user);   // the navbar and feed see the change immediately
+            rememberFeedSearch('');   // open the feed on the new first language
             setState('saved');
             onSaved?.();
         }
@@ -49,7 +51,7 @@ export default function Preferences({ onSaved, submitLabel = 'Save preferences' 
         <form className="prefs" onSubmit={save}>
             <fieldset className="field">
                 <legend>Languages you can read</legend>
-                <p className="hint">{first ? `Your feed opens on ${first.label}.` : 'Pick one or more. Your feed opens on the first one.'}</p>
+                <p className="hint">{first ? `Your feed opens on ${first.label}.` : 'Pick one or more. Your feed opens on the first one, or on JavaScript if you pick none.'}</p>
                 <div className="choice-row">
                     {LANGUAGES.map((l) => {
                         const index = languages.indexOf(l.value);

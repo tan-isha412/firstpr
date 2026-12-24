@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Check, Clock, FileCode, FileText, GitMerge, GitPullRequest, LoaderCircle, RefreshCw, TriangleAlert } from 'lucide-react';
 import { apiCall } from '../api';
@@ -7,27 +7,33 @@ import { timeAgo } from '../utils/timeAgo';
 import { Inline } from '../utils/richText';
 import IssueChat from '../components/IssueChat';
 import PrChecklist from '../components/PrChecklist';
+import BeforeYouCode from '../components/BeforeYouCode';
+import Difficulty from '../components/Difficulty';
+import { RUNGS } from '../constants';
+import SignInCheck from '../components/SignInCheck';
+import { useChecklist } from '../utils/useChecklist';
+import { usePageTitle } from '../utils/usePageTitle';
 
-const DIFFICULTY = { easy: 1, medium: 2, hard: 3 };
-const RUNGS = ['A gentle nudge', 'A clearer direction', 'A specific pointer'];
-
-// Where this issue is on the route, for the side panel.
-function RouteProgress({ data })
+// Where this issue is on the route, and what to do next. Small screens show it as one row under the title.
+function RouteProgress({ data, commented })
 {
     const explained = Boolean(data.issue.explanation);
     const prOpen = data.status === 'pr_opened' || data.status === 'merged' || Boolean(data.pr?.url);
     const merged = data.status === 'merged';
+    // Hints don't finish the work: Working stays the current step until there is a pull request
     const steps = [
         { label: 'Saved', done: true },
-        { label: 'Understood', done: explained, sub: explained ? null : 'Get the explanation' },
-        { label: 'Working on it', done: prOpen || data.status === 'working' || data.hintLevel > 0,
-          sub: data.hintLevel > 0 ? `${data.hintLevel} of 3 hints used` : null },
-        { label: 'Pull request opened', done: prOpen, sub: prOpen && data.pr?.number ? `#${data.pr.number}` : null },
-        { label: 'Merged', done: merged },
+        { label: 'Understood', done: explained || merged, next: 'Get the explanation' },
+        { label: 'Working', done: prOpen,
+          sub: data.hintLevel > 0 ? `${data.hintLevel} of 3 hints used` : null,
+          next: commented ? 'Write the fix, then open your pull request' : 'Comment on the issue, then start the fix' },
+        { label: 'PR opened', done: prOpen, sub: prOpen && data.pr?.number ? `#${data.pr.number}` : null },
+        { label: 'Merged', done: merged, next: 'Answer the maintainer\'s review' },
     ];
-    const here = steps.findIndex((s) => !s.done);
+    // After the last finished step, or Working if they said so on My issues
+    const here = data.status === 'working' && !prOpen ? 2 : steps.findLastIndex((s) => s.done) + 1;
     return (
-        <section className="panel" aria-labelledby="route-title">
+        <section className="panel route-panel" aria-labelledby="route-title">
             <h2 id="route-title">Your route</h2>
             <ol className="progress">
                 {steps.map((s, i) => {
@@ -35,11 +41,13 @@ function RouteProgress({ data })
                     return (
                         <li key={s.label} data-state={state} aria-current={state === 'here' ? 'step' : undefined}>
                             <span className="pmark" aria-hidden="true">{s.done && <Check size={12} strokeWidth={3} />}</span>
-                            <span className="plabel">{s.label}{s.sub && <span className="psub">{s.sub}</span>}</span>
+                            <span className="plabel">{s.label}{s.sub && <span className="psub">{s.sub}</span>}
+                                {i === here && <span className="psub pnext">Next: {s.next}</span>}</span>
                         </li>
                     );
                 })}
             </ol>
+            {steps[here] && <p className="route-next">{steps[here].label}. Next: {steps[here].next}</p>}
         </section>
     );
 }
@@ -47,7 +55,6 @@ function RouteProgress({ data })
 function Explanation({ issue, meta, canGround, explaining, onRegenerate })
 {
     const e = issue.explanation;
-    const level = DIFFICULTY[e.difficulty] ?? 2;
     const blobBase = `https://github.com/${issue.repo}/blob/${meta?.commitSha || 'HEAD'}/`;
     return (
         <div className="explanation">
@@ -56,12 +63,7 @@ function Explanation({ issue, meta, canGround, explaining, onRegenerate })
             <dl className="facts">
                 <dt>Difficulty</dt>
                 <dd>
-                    <span className="difficulty">
-                        <span className="difficulty-scale" aria-hidden="true">
-                            {[1, 2, 3].map((n) => <span key={n} className={n <= level ? 'on' : undefined} />)}
-                        </span>
-                        <strong>{e.difficulty}</strong>
-                    </span>
+                    <Difficulty level={e.difficulty} />
                     <p className="difficulty-reason"><Inline text={e.difficultyReason} /></p>
                 </dd>
                 {e.skillsNeeded.length > 0 && (
@@ -89,7 +91,7 @@ function Explanation({ issue, meta, canGround, explaining, onRegenerate })
 
             {e.filesToLookAt?.length > 0 && (
                 <div className="block">
-                    <h3>Files to read</h3>
+                    <h3>Files to read first</h3>
                     <ul className="file-refs">
                         {e.filesToLookAt.map((f) => (
                             <li key={f.path}>
@@ -133,7 +135,7 @@ function Explanation({ issue, meta, canGround, explaining, onRegenerate })
 export default function CoachPage()
 {
     const { id } = useParams();
-    const { user, loading, refreshMe } = useAuth();
+    const { user, loading, loggedOut, unknown, refreshMe } = useAuth();
     const userId = user?._id;          // not `user`: refreshMe() makes a new object after every AI use
     const [data, setData] = useState(null);
     const [status, setStatus] = useState('loading');
@@ -147,10 +149,18 @@ export default function CoachPage()
     const [syncing, setSyncing] = useState(false);
     const [syncError, setSyncError] = useState('');
     // "Where to look first"
-    const [repoStatus, setRepoStatus] = useState('checking');   // checking | not_indexed | queued | indexing | ready | failed
+    const [repoStatus, setRepoStatus] = useState('checking');   // checking | unknown (the check failed) | not_indexed | queued | indexing | ready | failed
     const [repoInfo, setRepoInfo] = useState(null);             // the whole status answer (position, source, updating)
     const [files, setFiles] = useState(null);
     const [filesError, setFilesError] = useState('');
+    const [filesTry, setFilesTry] = useState(0);                // "Try again" after a failed check or search
+    const [ticks, toggleTick] = useChecklist(id);
+    const explainTitle = useRef(null);
+    const newHintRef = useRef(null);
+    // The button was disabled while it loaded, so the keyboard lost its place: continue at the new hint
+    useEffect(() => { if (newHint) newHintRef.current?.focus({ preventScroll: true }); }, [newHint]);
+    const [announce, setAnnounce] = useState('');               // for screen readers
+    usePageTitle(data ? `${data.issue.repo} #${data.issue.number}` : 'My issues');
 
     async function explain(regenerate = false)
     {
@@ -160,6 +170,8 @@ export default function CoachPage()
         {
             const issue = await apiCall('/issues/explain', { method: 'POST', body: JSON.stringify({ url: data.issue.url, regenerate }) });
             setData((prev) => ({ ...prev, issue }));
+            setAnnounce('Explanation ready');
+            explainTitle.current?.focus({ preventScroll: true });      // its button is gone now
             refreshMe();                 // update the AI-uses meter
         }
         catch (err)
@@ -209,9 +221,9 @@ export default function CoachPage()
         const controller = new AbortController();
         apiCall(`/repos/status?repo=${encodeURIComponent(repo)}`, { signal: controller.signal })
             .then(applyStatus)
-            .catch((err) => { if (err.name !== 'AbortError') setFilesError(err.message); });
+            .catch((err) => { if (err.name !== 'AbortError') { setFilesError(err.message); setRepoStatus('unknown'); } });
         return () => controller.abort();
-    }, [repo]);
+    }, [repo, filesTry]);
 
     // 2. While it waits in line or is being read, ask again (every 10 s in line, every 3 s while reading).
     useEffect(() => {
@@ -231,7 +243,14 @@ export default function CoachPage()
             .then((r) => { setFiles(r.files); refreshMe(); })
             .catch((err) => { if (err.name !== 'AbortError') setFilesError(err.message); });
         return () => controller.abort();
-    }, [repoStatus, id, refreshMe]);
+    }, [repoStatus, id, refreshMe, filesTry]);
+
+    function retryFiles()
+    {
+        setFilesError('');
+        if (repoStatus === 'unknown') setRepoStatus('checking');
+        setFilesTry((n) => n + 1);
+    }
 
     async function readRepo()
     {
@@ -258,6 +277,7 @@ export default function CoachPage()
             setData((prev) => ({ ...prev, hintLevel: h.level, hints: [...prev.hints, { level: h.level, text: h.hint }] }));
             setNewHint(h.level);
             setEncouragement(h.encouragement);
+            setAnnounce(`Hint ${h.level} shown`);
             refreshMe();
         }
         catch (err)
@@ -289,7 +309,8 @@ export default function CoachPage()
     }
 
     if (loading) return null;
-    if (!user) return <Navigate to="/" replace />;
+    if (unknown) return <SignInCheck />;
+    if (!user) return <Navigate to="/" replace state={{ signInFor: !loggedOut }} />;
     if (status === 'loading')
         return (
             <div aria-busy="true">
@@ -310,6 +331,9 @@ export default function CoachPage()
     const issue = data.issue;
     const e = issue.explanation;
     const meta = issue.explanationMeta;
+    const merged = data.status === 'merged';
+    const confirmed = data.pr?.state === 'merged';      // GitHub said so; the status alone can be set by hand
+    const Tools = merged ? 'details' : 'div';           // after the merge, the AI tools step back
     return (
         <>
             <Link className="text-link back-link" to="/my"><ArrowLeft size={16} aria-hidden="true" /> My issues</Link>
@@ -327,11 +351,25 @@ export default function CoachPage()
                     )}
                 </div>
             </header>
+            <p className="visually-hidden" role="status">{announce}</p>
+
+            {merged && (
+                <div className="merged-banner">
+                    <GitMerge size={24} aria-hidden="true" />
+                    <div>
+                        <h2>{confirmed ? "Merged. You're an open-source contributor." : 'You marked this as merged.'}</h2>
+                        <p>{confirmed ? `Your change is now part of ${issue.repo}.` : "FirstPR hasn't found the merged pull request on GitHub."}</p>
+                    </div>
+                    <Link className="btn btn-primary" to="/">Find your next issue</Link>
+                </div>
+            )}
 
             <div className="coach-grid">
+                <Tools className="coach-tools" open={merged ? Boolean(e) : undefined}>
+                {merged && <summary>Explanation, hints and chat</summary>}
                 <div className="coach-main">
                     <section aria-labelledby="explain-title">
-                        <div className="section-head"><h2 id="explain-title">What this issue asks</h2></div>
+                        <div className="section-head"><h2 id="explain-title" ref={explainTitle} tabIndex={-1}>What this issue asks</h2></div>
                         {e ? (
                             <Explanation issue={issue} meta={meta} canGround={repoStatus === 'ready'} explaining={explaining} onRegenerate={() => explain(true)} />
                         ) : (
@@ -348,6 +386,10 @@ export default function CoachPage()
                         {explainError && <p className="error-text" role="alert" style={{ marginTop: 'var(--s3)' }}>{explainError}</p>}
                     </section>
 
+                    {e && !data.pr?.url && data.status !== 'pr_opened' && data.status !== 'merged' && (
+                        <BeforeYouCode issue={issue} commented={Boolean(ticks.comment)} onCommented={() => toggleTick('comment')} />
+                    )}
+
                     <section aria-labelledby="hints-title">
                         <div className="section-head">
                             <h2 id="hints-title">Stuck? Climb the hint ladder</h2>
@@ -362,7 +404,7 @@ export default function CoachPage()
                                     <li key={level} className="rung" data-open={Boolean(hint)} data-next={next}>
                                         <span className="rung-marker" aria-hidden="true">{level}</span>
                                         <span className="rung-label">{label}</span>
-                                        {hint && <div className={`reading${newHint === level ? ' rung-reveal' : ''}`}><p><Inline text={hint.text} /></p></div>}
+                                        {hint && <div ref={newHint === level ? newHintRef : undefined} tabIndex={newHint === level ? -1 : undefined} className={`reading${newHint === level ? ' rung-reveal' : ''}`}><p><Inline text={hint.text} /></p></div>}
                                     </li>
                                 );
                             })}
@@ -390,16 +432,18 @@ export default function CoachPage()
                         <IssueChat contributionId={id} initial={data.chat ?? []} grounded={repoStatus === 'ready'} />
                     </section>
                 </div>
+                </Tools>
 
                 <aside className="coach-aside" aria-label="Progress, files and pull request">
-                    <RouteProgress data={data} />
+                    <RouteProgress data={data} commented={Boolean(ticks.comment)} />
 
-                    <section className="panel" aria-labelledby="files-title">
-                        <h2 id="files-title">Where to look first</h2>
+                    {(!merged || files) && <section className="panel" aria-labelledby="files-title">
+                        <h2 id="files-title">Code that matches this issue</h2>
                         {repoStatus === 'checking' && <p className="meta">Checking…</p>}
                         {(repoStatus === 'not_indexed' || repoStatus === 'failed') && (
                             <>
-                                <p>FirstPR can read this repository's code and show you where to look first for this issue. It also makes explanations and answers more specific.</p>
+                                <p>FirstPR can read this repository and list the code that matches this issue. Explanations and answers then use the code too.</p>
+                                <p className="meta">It waits in a line first, so it can take a while. If the read fails, you don't get the AI uses back. The search after it takes 1 more.</p>
                                 <button className="btn btn-secondary btn-sm" onClick={readRepo}>
                                     {repoStatus === 'failed' ? 'Try again' : 'Read the code'} <span className="cost">5 AI uses</span>
                                 </button>
@@ -410,7 +454,7 @@ export default function CoachPage()
                                 <span>{repoInfo.parkedUntil
                                     // parked: Gemini's free daily limit for reading code is used up until it resets
                                     ? <>Waiting for today's free limit for reading code to reset at {new Date(repoInfo.parkedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. It starts by itself then. Explanations, hints and chat work meanwhile.</>
-                                    : <>In line, number {repoInfo.position ?? 1}. It starts by itself and takes a few minutes, longer for big repositories. Keep reading meanwhile.</>}</span></p>
+                                    : <>In line, number {repoInfo.position ?? 1}. It starts by itself, so you can close this page. The read takes a few minutes once it starts, longer for big repositories.</>}</span></p>
                         )}
                         {repoStatus === 'queued' && repoInfo?.source !== 'user' && (
                             <>
@@ -439,20 +483,22 @@ export default function CoachPage()
                                         </li>
                                     ))}
                                 </ol>
-                                <p className="meta">The code that best matches this issue, best first. Start here; your fix may touch other files too.</p>
+                                <p className="meta">Best match first. Your fix may touch other files too.</p>
                             </>
                         )}
                         {filesError && <p className="error-text" role="alert">{filesError}</p>}
-                    </section>
+                        {filesError && (repoStatus === 'unknown' || repoStatus === 'ready') && (
+                            <button className="btn btn-secondary btn-sm" onClick={retryFiles}><RefreshCw size={14} aria-hidden="true" /> Try again</button>
+                        )}
+                    </section>}
 
                     <section className="panel" aria-labelledby="pr-title">
                         <h2 id="pr-title">Your pull request</h2>
-                        {data.status === 'merged' ? (
-                            <p className="queue-state" style={{ color: 'var(--ok-ink)' }}><GitMerge size={16} aria-hidden="true" /><span>Merged. You're an open-source contributor.</span></p>
-                        ) : !data.pr?.url && (
+                        {data.status === 'merged' && !data.pr?.url && <p>Merged.</p>}
+                        {data.status !== 'merged' && !data.pr?.url && (
                             <>
                                 <p>When you open it, write <code>Fixes #{issue.number}</code> in the description. GitHub then links it here and closes the issue on merge.</p>
-                                <PrChecklist id={id} issue={issue} />
+                                <PrChecklist issue={issue} ticks={ticks} toggle={toggleTick} />
                             </>
                         )}
                         {data.pr?.url && (

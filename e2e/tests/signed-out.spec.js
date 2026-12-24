@@ -12,7 +12,7 @@ test('the landing page explains FirstPR and shows a 3-issue preview', async ({ p
     await expect(page.getByText('brand-new repo')).toHaveCount(0);                   // a 2-star repo is left out
     await expect(page.getByRole('link', { name: 'Sign in to save' }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Python' })).toHaveCount(0);       // no language switch
-    await expect(page.getByRole('heading', { name: 'See every issue, picked for your languages' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Ready to write yours?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Show more issues' })).toHaveCount(0);
 });
 

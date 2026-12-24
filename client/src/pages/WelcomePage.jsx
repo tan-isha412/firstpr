@@ -1,9 +1,11 @@
 import { useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Preferences from '../components/Preferences';
+import { usePageTitle } from '../utils/usePageTitle';
 
 export default function WelcomePage()
 {
+    usePageTitle('Welcome');
     const { user, loading } = useAuth();
     const navigate = useNavigate();
     if (loading) return null;

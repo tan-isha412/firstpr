@@ -1,6 +1,8 @@
 // Reads give up after 20 s, so a slow or stopped API shows an error instead of an empty page.
 // Writes (explain, hints, saving) have no limit here: the server has its own AI timeouts.
 const READ_TIMEOUT_MS = 20000;
+// For answers without a message of their own
+const fallback = (status) => (status >= 500 ? "FirstPR's server had a problem. Wait a minute, then try again." : `Request failed (${status})`);
 
 export async function apiCall(path, { timeout, ...options } = {})
 {
@@ -15,7 +17,7 @@ export async function apiCall(path, { timeout, ...options } = {})
         if(!res.ok)
         {
             const body = await res.json().catch(() => ({}));   // the error body might not be JSON
-            const err = new Error(body.message || `Request failed (${res.status})`);
+            const err = new Error(body.message || fallback(res.status));
             err.status = res.status;
             throw err;
         }
@@ -63,7 +65,7 @@ export async function apiStream(path, { body, signal, onEvent })
     if (!res.ok)
     {
         const data = await res.json().catch(() => ({}));
-        const err = new Error(data.message || `Request failed (${res.status})`);
+        const err = new Error(data.message || fallback(res.status));
         err.status = res.status;
         throw err;
     }
