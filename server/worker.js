@@ -120,8 +120,10 @@ async function processJob(job, run = runIndexJob)        // job = the doc claimN
             return;
         }
         const retry = err.retryable !== false && job.attempts < 3;
+        // GitHub said when it accepts requests again: trying before that would only use up the 3 attempts
+        const nextTry = new Date(Math.max(minutesFromNow(2 ** job.attempts), err.retryAt ?? 0));
         await RepoIndex.updateOne(mine, retry
-            ? { status: 'queued', queuedAt: minutesFromNow(2 ** job.attempts), lockedUntil: null, lockId: null, error: err.message }
+            ? { status: 'queued', queuedAt: nextTry, lockedUntil: null, lockId: null, error: err.message }
             : { status: 'failed', lockedUntil: null, lockId: null, error: err.message });
         console.error(`index failed ${job.repo} (attempt ${job.attempts}): ${err.message}${retry ? ', will retry' : ''}`);
     }
