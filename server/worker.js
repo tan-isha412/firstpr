@@ -56,6 +56,7 @@ function claim(extra)
         { ...extra, $or: [
             { status: 'queued',   queuedAt:    { $lte: now } },        // waiting and due
             { status: 'indexing', lockedUntil: { $lt: now } },         // a dead worker's job
+            { status: 'indexing', lockedUntil: null },                 // no lease at all (null also matches "field missing"): nobody is on it
         ] },
         // lockId = a fencing token. A worker that paused past its lease (and lost the job to another one)
         // still has the old lockId, so its later writes match nothing and change nothing.
