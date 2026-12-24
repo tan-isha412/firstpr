@@ -40,6 +40,25 @@ export default function FeedPage()
     return <Feed />;
 }
 
+// A filter that lives in the URL. The router can update the URL a moment after the click, so the box keeps its own
+// tick and changes at once. It follows the URL when that changes: Back, Reset filters, a shared link.
+function FilterCheck({ on, onChange, children })
+{
+    const [ticked, setTicked] = useState(on);
+    const [lastOn, setLastOn] = useState(on);
+    if (on !== lastOn)
+    {
+        setLastOn(on);
+        setTicked(on);
+    }
+    return (
+        <label className="check">
+            <input type="checkbox" checked={ticked} onChange={(e) => { setTicked(e.target.checked); onChange(e.target.checked); }} />
+            {children}
+        </label>
+    );
+}
+
 function Feed()
 {
     const { user, loading } = useAuth();
@@ -69,15 +88,13 @@ function Feed()
     usePageTitle('Good first issues');
     useEffect(() => { rememberFeedSearch(search && `?${search}`); }, [search]);
 
-    // null removes it from the URL
+    // null removes it from the URL. Starts from the address bar, not from params: those can be one click behind.
     function setParam(key, value)
     {
-        setParams((prev) => {
-            const next = new URLSearchParams(prev);
-            if (value === null) next.delete(key);
-            else next.set(key, value);
-            return next;
-        }, { replace: true });
+        const next = new URLSearchParams(window.location.search);
+        if (value === null) next.delete(key);
+        else next.set(key, value);
+        setParams(next, { replace: true });
     }
 
     // Logged in → fetch their saved issues once, so those rows show "Saved"
@@ -220,14 +237,8 @@ function Feed()
                             </button>
                         ))}
                     </div>
-                    <label className="check">
-                        <input type="checkbox" checked={hideClaimed} onChange={(e) => setParam('hideClaimed', e.target.checked ? '1' : null)} />
-                        Hide issues someone asked for
-                    </label>
-                    <label className="check">
-                        <input type="checkbox" checked={hideQuiet} onChange={(e) => setParam('hideQuiet', e.target.checked ? '1' : null)} />
-                        Hide quiet repos
-                    </label>
+                    <FilterCheck on={hideClaimed} onChange={(on) => setParam('hideClaimed', on ? '1' : null)}>Hide issues someone asked for</FilterCheck>
+                    <FilterCheck on={hideQuiet} onChange={(on) => setParam('hideQuiet', on ? '1' : null)}>Hide quiet repos</FilterCheck>
                 </div>
             )}
 
