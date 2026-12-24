@@ -50,7 +50,7 @@ check GET  /api/auth/me         401
 check POST /api/issues/explain  401 '{}'
 check GET  /api/auth/github     302
 check GET  "/api/issues/feed?language=cobol"  400
-check GET  "/api/issues/feed?page=11"         400
+check GET  "/api/issues/feed?page=51"         400
 check PATCH /api/auth/me        401 '{}'
 check POST /api/contributions   401 '{}'
 check POST /api/contributions/000000000000000000000000/chat 401 '{"message":"hi"}'
