@@ -11,6 +11,7 @@ import BeforeYouCode from '../components/BeforeYouCode';
 import Difficulty from '../components/Difficulty';
 import { RUNGS } from '../constants';
 import SignInCheck from '../components/SignInCheck';
+import { clockTime } from '../utils/clockTime';
 import { useChecklist } from '../utils/useChecklist';
 import { usePageTitle } from '../utils/usePageTitle';
 
@@ -209,8 +210,9 @@ export default function CoachPage()
 
     function applyStatus(s)
     {
-        // a job parked until Gemini's daily limit resets has its start time in the future
-        setRepoInfo({ ...s, parkedUntil: s.queuedAt && new Date(s.queuedAt) > Date.now() ? s.queuedAt : null });
+        // pause: today's limit for reading code is used up, so nothing is read until then.
+        // Without a pause, a start time in the future means the last try failed and it will try again.
+        setRepoInfo({ ...s, retryAt: !s.pause && s.queuedAt && new Date(s.queuedAt) > Date.now() ? s.queuedAt : null });
         if (s.status === 'failed') setFilesError(s.error || 'Could not read this repository');
         setRepoStatus(s.status);
     }
@@ -442,6 +444,7 @@ export default function CoachPage()
                         {repoStatus === 'checking' && <p className="meta">Checking…</p>}
                         {(repoStatus === 'not_indexed' || repoStatus === 'failed') && (
                             <>
+                                {repoInfo?.pause && <p>Today's limit for reading code is used up. You can ask now, but the read starts after {clockTime(repoInfo.pause.until)}.</p>}
                                 <p>FirstPR can read this repository and list the code that matches this issue. Explanations and answers then use the code too.</p>
                                 <p className="meta">It waits in a line first, so it can take a while. If the read fails, you don't get the AI uses back. The search after it takes 1 more.</p>
                                 <button className="btn btn-secondary btn-sm" onClick={readRepo}>
@@ -451,14 +454,15 @@ export default function CoachPage()
                         )}
                         {repoStatus === 'queued' && repoInfo?.source === 'user' && (
                             <p className="queue-state"><Clock size={15} aria-hidden="true" />
-                                <span>{repoInfo.parkedUntil
-                                    // parked: Gemini's free daily limit for reading code is used up until it resets
-                                    ? <>Waiting for today's free limit for reading code to reset at {new Date(repoInfo.parkedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. It starts by itself then. Explanations, hints and chat work meanwhile.</>
+                                <span>{repoInfo.pause
+                                    ? <>In line, number {repoInfo.position ?? 1}. Today's limit for reading code is used up, so the line moves again at {clockTime(repoInfo.pause.until)}. It starts by itself. Explanations, hints and chat work meanwhile.</>
+                                    : repoInfo.retryAt
+                                    ? <>The last try didn't work{repoInfo.error ? `: ${repoInfo.error}` : ''}. FirstPR tries again by itself at {clockTime(repoInfo.retryAt)}.</>
                                     : <>In line, number {repoInfo.position ?? 1}. It starts by itself, so you can close this page. The read takes a few minutes once it starts, longer for big repositories.</>}</span></p>
                         )}
                         {repoStatus === 'queued' && repoInfo?.source !== 'user' && (
                             <>
-                                <p>FirstPR already plans to read this repository in the background.</p>
+                                <p>FirstPR already plans to read this repository in the background.{repoInfo?.pause && <> Today's limit for reading code is used up, so the read starts after {clockTime(repoInfo.pause.until)}.</>}</p>
                                 <button className="btn btn-secondary btn-sm" onClick={readRepo}>Read it now <span className="cost">free</span></button>
                             </>
                         )}
