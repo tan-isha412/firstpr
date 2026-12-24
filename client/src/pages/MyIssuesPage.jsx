@@ -1,10 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { ArrowRight, GitPullRequest, RefreshCw, Trash2 } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { STATUSES } from '../constants';
 import { timeAgo } from '../utils/timeAgo';
+import SignInCheck from '../components/SignInCheck';
+import { usePageTitle } from '../utils/usePageTitle';
 import Preferences from '../components/Preferences';
 import { Inline } from '../utils/richText';
 
@@ -12,11 +14,12 @@ const EMPTY_COLUMN = {
     saved: 'Issues you saved from the feed.',
     working: 'Move an issue here when you start.',
     pr_opened: 'Found automatically once your PR mentions the issue.',
-    merged: 'Where it all ends up.',
+    merged: 'Your merged pull requests.',
 };
 
-function TaskCard({ c, onStatus, onRemove, onCheck, checking })
+function TaskCard({ c, main, onStatus, onRemove, onCheck, checking })
 {
+    const name = `${c.issue?.repo} #${c.issue?.number}`;      // so each card's buttons say which issue
     return (
         <article className="task-card">
             <span className="issue-repo">{c.issue?.repo} <span className="num">#{c.issue?.number}</span></span>
@@ -29,20 +32,20 @@ function TaskCard({ c, onStatus, onRemove, onCheck, checking })
                 </a>
             )}
             {/* Explain, hints and chat are on the issue's page: a button says so, the title alone didn't */}
-            <Link className="btn btn-primary btn-sm task-open" to={`/my/${c._id}`}>
-                {c.status === 'saved' ? 'Get started' : 'Continue'} <ArrowRight size={15} aria-hidden="true" />
+            <Link className={`btn ${main ? 'btn-primary' : 'btn-secondary'} btn-sm task-open`} to={`/my/${c._id}`}>
+                {c.status === 'saved' ? 'Get started' : c.status === 'merged' ? 'View' : 'Continue'} <ArrowRight size={15} aria-hidden="true" />
             </Link>
             <div className="task-actions">
-                <select className="select" value={c.status} onChange={(e) => onStatus(c._id, e.target.value)} aria-label="Status">
+                <select className="select" value={c.status} onChange={(e) => onStatus(c._id, e.target.value)} aria-label={`Status of ${name}`}>
                     {STATUSES.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                 </select>
                 {c.status !== 'merged' && (
                     <button className="btn btn-ghost btn-icon" onClick={() => onCheck(c._id)} disabled={checking}
-                            title="Check GitHub for your pull request" aria-label="Check GitHub for your pull request">
+                            title="Check GitHub for your pull request" aria-label={`Check GitHub for your pull request for ${name}`}>
                         <RefreshCw size={15} className={checking ? 'spin' : undefined} />
                     </button>
                 )}
-                <button className="btn btn-ghost btn-icon" onClick={() => onRemove(c._id)} title="Remove from my issues" aria-label="Remove from my issues">
+                <button className="btn btn-ghost btn-icon" onClick={() => onRemove(c._id)} title="Remove from my issues" aria-label={`Remove from my issues: ${name}`}>
                     <Trash2 size={15} />
                 </button>
             </div>
@@ -53,12 +56,16 @@ function TaskCard({ c, onStatus, onRemove, onCheck, checking })
 // /my: the logged-in user's saved issues, as a board from saved to merged
 export default function MyIssuesPage()
 {
-    const { user, loading } = useAuth();
+    const { user, loading, loggedOut, unknown } = useAuth();
+    const { hash } = useLocation();
     const userId = user?._id;          // not `user`: refreshMe() makes a new object after every AI use
     const [items, setItems] = useState([]);
     const [status, setStatus] = useState('loading');   // 'loading' | 'ready' | 'error'
     const [error, setError] = useState('');
     const [checkingId, setCheckingId] = useState(null);
+    const [syncFailed, setSyncFailed] = useState(false);
+
+    usePageTitle('My issues');
 
     // Hooks must run on every render, so they come before any early return below.
     useEffect(() => {
@@ -66,24 +73,34 @@ export default function MyIssuesPage()
         const controller = new AbortController();
         async function load()
         {
+            const getList = async () => setItems(await apiCall('/contributions', { signal: controller.signal }));
+            // The saved list first; GitHub's answer can take a while
             try {
-                await apiCall('/contributions/sync', { method: 'POST', signal: controller.signal });
-            } catch (err) {
-                if (err.name === 'AbortError') return;
-            }
-            try {
-                const list = await apiCall('/contributions', { signal: controller.signal });
-                setItems(list);
+                await getList();
                 setStatus('ready');
             } catch (err) {
                 if (err.name === 'AbortError') return;
                 setError(err.message);
                 setStatus('error');
+                return;
+            }
+            try {
+                await apiCall('/contributions/sync', { method: 'POST', signal: controller.signal });
+                await getList();
+                setSyncFailed(false);
+            } catch (err) {
+                if (err.name !== 'AbortError') setSyncFailed(true);
             }
         }
         load();
         return () => controller.abort();
     }, [userId]);
+
+    // "Change languages" on the feed links here. The list above has its height only when it's ready.
+    useEffect(() => {
+        if (hash === '#preferences' && status !== 'loading')
+            document.getElementById('preferences')?.scrollIntoView();
+    }, [hash, status]);
 
     async function changeStatus(id, newStatus)
     {
@@ -133,19 +150,24 @@ export default function MyIssuesPage()
         }
     }
 
+    // One card has the solid button: the open issue that is furthest along
+    const main = ['pr_opened', 'working', 'saved'].flatMap((s) => items.filter((c) => c.status === s))[0];
+
     if (loading) return null;
-    if (!user) return <Navigate to="/" replace />;   // logged out → back to the feed
+    if (unknown) return <SignInCheck />;
+    if (!user) return <Navigate to="/" replace state={{ signInFor: !loggedOut }} />;   // logged out → back to the feed
 
     return (
         <>
             <section aria-labelledby="my-title">
                 <div className="page-head">
                     <h1 id="my-title" className="feed-title">My issues</h1>
-                    {status === 'ready' && <span className="count">{items.length} saved</span>}
+                    {status === 'ready' && <span className="count">{items.length} {items.length === 1 ? 'issue' : 'issues'}</span>}
                 </div>
                 <p className="page-lede">From saved to merged. FirstPR checks GitHub for your pull requests each time you open this page.</p>
 
                 {error && <div className="callout callout-error" role="alert" style={{ marginBottom: 'var(--s5)' }}>{error}</div>}
+                {syncFailed && <p className="callout" role="status" style={{ marginBottom: 'var(--s5)' }}>Couldn't check GitHub for new pull requests. This list shows the last known state.</p>}
                 {status === 'loading' && (
                     <div className="board" aria-hidden="true">
                         {STATUSES.map((s) => <span key={s.value} className="skeleton" style={{ height: 140 }} />)}
@@ -153,8 +175,8 @@ export default function MyIssuesPage()
                 )}
                 {status === 'ready' && items.length === 0 && (
                     <div className="empty">
-                        <h3>Nothing saved yet</h3>
-                        <p>Pick an issue from the feed and press Save. It shows up here.</p>
+                        <h3>No saved issues yet</h3>
+                        <p>Save an issue from the feed. Here, you can then get it explained, ask for hints, and follow your pull request until it's merged.</p>
                         <Link className="btn btn-primary" to="/">Browse issues</Link>
                     </div>
                 )}
@@ -167,7 +189,7 @@ export default function MyIssuesPage()
                                     <h2 className="column-head"><span className="dot" aria-hidden="true" />{s.label}<span className="count">{inColumn.length}</span></h2>
                                     {inColumn.length === 0 && <p className="column-empty">{EMPTY_COLUMN[s.value]}</p>}
                                     {inColumn.map((c) => (
-                                        <TaskCard key={c._id} c={c} onStatus={changeStatus} onRemove={remove} onCheck={checkGitHub} checking={checkingId === c._id} />
+                                        <TaskCard key={c._id} c={c} main={c === main} onStatus={changeStatus} onRemove={remove} onCheck={checkGitHub} checking={checkingId === c._id} />
                                     ))}
                                 </section>
                             );
@@ -176,7 +198,7 @@ export default function MyIssuesPage()
                 )}
             </section>
 
-            <section className="settings" aria-labelledby="prefs-title">
+            <section id="preferences" className="settings" aria-labelledby="prefs-title">
                 <div>
                     <h2 id="prefs-title" className="settings-title">Preferences</h2>
                     <p>What your feed shows first, and how much detail the coach gives you.</p>

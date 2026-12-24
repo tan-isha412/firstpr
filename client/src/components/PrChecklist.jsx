@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
 // "Before you open your PR": what maintainers most often reject beginner PRs for, plus a description
-// to paste. No AI and no server: ticks are kept in this browser only (localStorage, per saved issue).
+// to paste. No AI and no server: the ticks come from utils/useChecklist.
 function items(issue)
 {
     return [
@@ -27,26 +27,11 @@ const template = (n) => `Fixes #${n}
 -
 `;
 
-const storageKey = (id) => `firstpr:checklist:${id}`;
-function loadTicks(id)
+export default function PrChecklist({ issue, ticks, toggle })
 {
-    try { return JSON.parse(localStorage.getItem(storageKey(id))) ?? {}; }
-    catch { return {}; }
-}
-
-export default function PrChecklist({ id, issue })
-{
-    const [ticks, setTicks] = useState(() => loadTicks(id));
     const [copied, setCopied] = useState(false);
     const list = items(issue);
     const done = list.filter((i) => ticks[i.key]).length;
-
-    function toggle(key)
-    {
-        const next = { ...ticks, [key]: !ticks[key] };
-        setTicks(next);
-        try { localStorage.setItem(storageKey(id), JSON.stringify(next)); } catch { /* private mode: ticks last until reload */ }
-    }
 
     async function copy()
     {

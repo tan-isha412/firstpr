@@ -1,8 +1,10 @@
 import { Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
+import { usePageTitle } from '../utils/usePageTitle';
 
 export default function NotFoundPage()
 {
+    usePageTitle('Page not found');
     return (
         <section className="narrow not-found" aria-labelledby="nf-title">
             <p className="code">404</p>
