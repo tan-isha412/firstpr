@@ -31,11 +31,11 @@ test('signed in: claimed issues are flagged, and star and claim filters work', a
 {
     await signIn('student');
     await page.goto('/');
-    const fresh = page.getByRole('listitem').filter({ hasText: 'Add a loading state' });
-    const stale = page.getByRole('listitem').filter({ hasText: 'Typo in the contributing guide' });
+    const fresh = page.locator('.issue-row').filter({ hasText: 'Add a loading state' });
+    const stale = page.locator('.issue-row').filter({ hasText: 'Typo in the contributing guide' });
     await expect(fresh.getByText('Someone asked to work on this')).toBeVisible();
     await expect(stale.getByText("Ask on the issue if they're still on it")).toBeVisible();
-    await expect(page.getByRole('listitem').filter({ hasText: 'Cart badge says' }).getByText('1.2k')).toBeVisible();
+    await expect(page.locator('.project').filter({ hasText: 'Cart badge says' }).getByText('1.2k')).toBeVisible();
     await expect(page.getByText('brand-new repo')).toHaveCount(0);
 
     await page.getByLabel('Hide issues someone asked for').check();
@@ -51,12 +51,40 @@ test('signed in: each repo shows if its maintainers are active, and quiet repos 
 {
     await signIn('student');
     await page.goto('/');
-    await expect(page.getByRole('listitem').filter({ hasText: 'Cart badge says' }).getByText('Maintainers active')).toBeVisible();
-    await expect(page.getByRole('listitem').filter({ hasText: 'Typo in the contributing guide' }).getByText('Quiet repo')).toBeVisible();
+    await expect(page.locator('.project').filter({ hasText: 'Cart badge says' }).getByText('Maintainers active')).toBeVisible();
+    await expect(page.locator('.project').filter({ hasText: 'Typo in the contributing guide' }).getByText('Quiet repo')).toBeVisible();
 
     await page.getByLabel('Hide quiet repos').check();
     await expect(page.getByText('Typo in the contributing guide')).toHaveCount(0);  // no merge in 300 days
     await expect(page.getByText('Cart badge says')).toBeVisible();
+});
+
+test('signed in: a project with many issues shows two, says how many there are, and opens all of them', async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await page.goto('/?lang=go');
+    const big = page.locator('.project').filter({ hasText: 'big-co/toolbox' });
+    const small = page.locator('.project').filter({ hasText: 'small-co/parser' });
+    await expect(big.getByRole('heading', { name: 'big-co/toolbox' })).toBeVisible();
+    await expect(big).toContainText('5.2k');
+    await expect(big.locator('.issue-row')).toHaveCount(2);
+    await expect(big).toContainText('2 of 15 issues shown');
+    await expect(big).not.toContainText('Someone wants this one');               // asked for: last, but not hidden
+    await expect(small.locator('.issue-row')).toHaveCount(1);
+    await expect(small.getByRole('button', { name: /more/ })).toHaveCount(0);
+
+    await big.getByRole('button', { name: 'Show 10 more issues from big-co/toolbox' }).click();
+    await expect(big.locator('.issue-row')).toHaveCount(12);
+    await expect(big.locator('.issue-row').nth(2).getByRole('link').first()).toBeFocused();
+    await big.getByRole('button', { name: 'Show 3 more issues' }).click();
+    await expect(big).toContainText('15 of 15 issues shown');
+    await expect(big.locator('.issue-row').last()).toContainText('Someone wants this one');
+    await big.getByRole('button', { name: 'Show fewer' }).click();
+    await expect(big.locator('.issue-row')).toHaveCount(2);
+    await expect(big.getByRole('button', { name: /Show 10 more/ })).toBeFocused();
+
+    await page.getByLabel('Hide issues someone asked for').check();
+    await expect(big).toContainText('2 of 14 issues shown');                     // counts only what matches the filters
 });
 
 test('the privacy page is linked from the footer', async ({ page }) =>

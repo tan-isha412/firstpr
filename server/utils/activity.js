@@ -6,19 +6,22 @@ const ACTIVE_DAYS = 30;     // a merge in the last month: maintainers are around
 const SLOW_DAYS = 120;      // a merge in the last 4 months: reviews may take a while
 const INSIDERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
-// prs = the repo's most recently merged PRs ({ mergedAt, authorAssociation }), or undefined if not fetched
+// prs = the repo's most recently merged PRs ({ mergedAt, authorAssociation, author }), or undefined if not fetched
 function repoActivity(prs, now = Date.now())
 {
     if (!Array.isArray(prs)) return null;                           // plain search fallback: unknown, show nothing
     const merged = prs.filter((p) => p?.mergedAt);
+    // Bots (Dependabot) aren't members, but they aren't outside contributors either. They still count for the level:
+    // someone looks after the repo, and its last 10 merges can all be a bot's in a busy project.
+    const byPeople = merged.filter((p) => p.author?.__typename !== 'Bot');
     const lastMergedAt = merged.reduce((t, p) => Math.max(t, Date.parse(p.mergedAt) || 0), 0);
     const level = !lastMergedAt || now - lastMergedAt > SLOW_DAYS * DAY ? 'quiet'
         : now - lastMergedAt > ACTIVE_DAYS * DAY ? 'slow' : 'active';
     return {
         level,
         lastMergedAt: lastMergedAt ? new Date(lastMergedAt).toISOString() : null,
-        outsideMerged: merged.filter((p) => !INSIDERS.has(p.authorAssociation)).length,   // merges by non-maintainers
-        recentMerged: merged.length,
+        outsideMerged: byPeople.filter((p) => !INSIDERS.has(p.authorAssociation)).length,   // merges by non-maintainers
+        recentMerged: byPeople.length,
     };
 }
 
