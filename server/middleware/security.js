@@ -62,6 +62,20 @@ const aiLimiter = rateLimit({
     message: { message: 'Too many AI requests in a short time. Please wait a few minutes.' },
 });
 
+// File searches run by themselves when a Coach page opens, so they cost no AI uses. But each new one is a
+// Gemini embedding from the free daily limit everyone shares, so one user can't start them without end.
+// Failed searches don't count.
+const FILE_SEARCHES_PER_DAY = 30;
+const fileSearchLimiter = rateLimit({
+    windowMs: 24 * 60 * 60 * 1000,
+    limit: FILE_SEARCHES_PER_DAY,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    skipFailedRequests: true,
+    keyGenerator: (req) => `user:${req.user._id}`,               // after requireLogin
+    message: { message: 'You searched the code for many issues today. Please try this one again tomorrow.' },
+});
+
 // Fail fast on a broken deploy: without these the API can't work at all.
 // Other missing settings only switch a feature off, so they are warnings.
 function checkEnv()
@@ -79,4 +93,4 @@ function checkEnv()
         console.warn('JWT_SECRET is shorter than 32 characters; use a long random value');
 }
 
-module.exports = { requestLog, requireJson, apiLimiter, aiLimiter, checkEnv };
+module.exports = { requestLog, requireJson, apiLimiter, aiLimiter, fileSearchLimiter, FILE_SEARCHES_PER_DAY, checkEnv };

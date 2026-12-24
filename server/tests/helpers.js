@@ -30,7 +30,12 @@ const { tokenize } = require('../services/searchService');
 // ---------- database ----------
 function useDatabase()
 {
-    before(async () => { await mongoose.connect(process.env.MONGO_URI); });
+    before(async () =>
+    {
+        await mongoose.connect(process.env.MONGO_URI);
+        // Wait for the unique indexes: a test that saves twice could be faster than a new database builds them
+        await Promise.all(Object.values(mongoose.models).map((m) => m.init()));
+    });
     after(async () =>
     {
         await mongoose.connection.dropDatabase();
