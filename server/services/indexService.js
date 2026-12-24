@@ -4,6 +4,7 @@ const { getRepoFiles, downloadFile ,getProjectDocs} = require('./githubService')
 const { chunkFile } = require('../utils/chunker');
 const { embedTexts } = require('./embeddingService');
 const { rankChunks } = require('./searchService');
+const httpError = require('../utils/httpError');
 const MAX_CHUNKS = 800;
 const MAX_FAILED_SHARE = 0.1;      // more files than this don't download: the read fails and is tried again
 
@@ -60,6 +61,8 @@ async function runIndexJob(repo, stillOwns = async () => {})      // FIX: takes 
         if (fileChunks.length > 0) fileCount += 1;
     }
     if (failed) console.warn(`${repo}: ${failed} of ${paths.length} files did not download and were skipped`);
+    // Pictures or documents only. 'ready' with nothing in it would never find a file, and would still cost 5 uses.
+    if (chunkCount === 0) throw Object.assign(httpError(422, 'FirstPR found no code that it can read in this repository'), { retryable: false });
     // Same text already stored (an index from before blob shas, or the untouched part of a changed file)?
     // Reuse that embedding instead of asking Gemini again.
     const vectorOf = new Map();
