@@ -139,6 +139,7 @@ const github = {
     trees: new Map(),        // 'owner/repo'   → { sha, files: { path: text } }
     feed: {},                // language → search results (issues as GitHub sends them)
     gqlFeed: {},             // language → GraphQL search nodes (issues with stars and comments)
+    checks: new Map(),       // 'owner/repo#1' → the issue as GraphQL sends it, or a whole answer in { answer, status }
     gqlCalls: 0,
     gqlQueries: [],          // the variables of each GraphQL search
     gqlFailures: 0,          // the next n GraphQL searches fail
@@ -173,6 +174,13 @@ globalThis.fetch = async (input, init) =>
         github.gqlCalls += 1;
         if (init?.headers?.Authorization === 'Bearer revoked-token') return json({ message: 'Bad credentials' }, 401);
         const { variables } = JSON.parse(init?.body ?? "{}");
+        if (variables.number)                                        // the Coach page's issue check
+        {
+            const found = github.checks.get(`${variables.owner}/${variables.name}#${variables.number}`.toLowerCase());
+            if (found?.answer) return json(found.answer, found.status);
+            return json(found ? { data: { repository: { issue: found } } }
+                : { data: { repository: { issue: null } }, errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to an Issue' }] });
+        }
         const language = (variables.q.match(/language:(\w+)/) || [])[1];
         // Like GitHub: created:A..B finds only the issues from those days. A fake issue without createdAt is new.
         const range = variables.q.match(/ created:(\S+)\.\.(\S+)/);

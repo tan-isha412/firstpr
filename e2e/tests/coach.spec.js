@@ -117,3 +117,50 @@ test('reading the code: a failed read gives the AI uses back, and the meter show
     await expect(page.getByText(/AI uses left/)).toContainText('20');
     await expect(panel.getByRole('button', { name: /Try again/ })).toBeEnabled();
 });
+
+test('the page asks GitHub if the issue is still free, and nothing moves when the answer arrives', async ({ page, signIn }) =>
+{
+    let answer = { json: { result: 'claimed', claim: { at: new Date(Date.now() - 5 * 3600e3).toISOString(), stale: false }, checkedAt: new Date().toISOString() } };
+    let release;
+    let calls = 0;
+    await signIn('student');
+    await openSavedIssue(page);
+    const line = page.locator('.issue-check');
+    await expect(line).toContainText('Still open, and FirstPR found nobody else on it.');       // the real API
+
+    await page.route('**/api/contributions/*/check', async (route) => { calls += 1; await new Promise((r) => { release = r; }); await route.fulfill(answer); });
+    const title = page.getByRole('heading', { name: 'What this issue asks' });
+    for (const text of ['Someone asked to work on this 5 h ago', 'closed on GitHub', "Couldn't check GitHub just now"])
+    {
+        await page.reload();
+        await expect(line).toContainText('Checking GitHub');
+        const before = (await title.boundingBox()).y;
+        release();
+        await expect(line).toContainText(text);
+        expect(Math.abs((await title.boundingBox()).y - before)).toBeLessThan(2);
+        answer = text.startsWith('Someone') ? { json: { result: 'closed', checkedAt: new Date().toISOString() } } : { status: 503, json: { message: 'GitHub rate limit reached' } };
+    }
+
+    // Back from another tab after more than a minute: it asks again. Sooner: it doesn't.
+    const seen = calls;
+    const comeBack = (minutes) => page.evaluate((m) =>
+    {
+        const now = Date.now;
+        Date.now = () => now() + m * 60000;
+        document.dispatchEvent(new Event('visibilitychange'));
+        Date.now = now;
+    }, minutes);
+    await comeBack(0.5);
+    await page.waitForTimeout(200);
+    expect(calls).toBe(seen);
+    await comeBack(2);
+    await expect.poll(() => calls).toBe(seen + 1);
+    release();
+
+    // A server that doesn't have the check yet: no line and no error
+    answer = { status: 404, json: { message: 'Not found' } };
+    await page.reload();
+    await expect(line).toContainText('Checking GitHub');
+    release();
+    await expect(line).toHaveCount(0);
+});

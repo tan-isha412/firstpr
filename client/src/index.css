@@ -657,6 +657,11 @@ main:has(.landing) { max-width: none; padding: 0; }           /* the bands go fr
 .coach-head { display: grid; gap: var(--s3); margin-bottom: var(--s6); padding-bottom: var(--s5); border-bottom: 1px solid var(--line); }
 .coach-head h1 { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.25rem); max-width: 40ch; text-wrap: pretty; }
 .coach-head .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); }
+/* As tall as a note, so nothing below moves when GitHub's answer arrives */
+.issue-check { display: flex; align-items: center; min-height: 36px; font-size: var(--t-sm); color: var(--ink-2); }
+.issue-check svg { vertical-align: -2px; }
+.issue-check .claim-note { margin-top: 0; max-width: none; }
+@media (max-width: 800px) { .issue-check { min-height: 54px; } }       /* two lines */
 .coach-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--s7); align-items: start; }
 .coach-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s7); min-width: 0; overflow-wrap: anywhere; }   /* long paths and code names wrap instead of running under the side panel */
 .coach-aside { display: grid; gap: var(--s4); }

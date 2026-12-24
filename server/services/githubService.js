@@ -205,7 +205,8 @@ const SEARCH_GQL = `query($q: String!, $size: Int!, $after: String) {
   }
 }`;
 
-async function graphqlBatch(language, source, after)
+// One GraphQL call. what: a word for the log. GitHub can answer 200 with errors, so the caller checks the data it needs.
+async function githubGraphql(query, variables, what)
 {
   let res;
   try
@@ -213,7 +214,7 @@ async function graphqlBatch(language, source, after)
     res = await fetch('https://api.github.com/graphql', {
       method: 'POST',
       headers: { ...githubHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query: SEARCH_GQL, variables: { q: feedQuery(language) + source.query(), size: source.size, after } }),
+      body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(10000),
     });
   }
@@ -221,14 +222,21 @@ async function graphqlBatch(language, source, after)
   {
     throw httpError(err.name === 'TimeoutError' ? 504 : 502, err.name === 'TimeoutError' ? 'GitHub took too long to respond' : 'Could not reach GitHub');
   }
-  await logGithubError(res, '/graphql (feed)');
+  await logGithubError(res, `/graphql (${what})`);
   if (res.status === 401)
     throw Object.assign(httpError(502, 'GitHub token rejected'), { badToken: true });
   const data = res.ok ? await res.json().catch(() => null) : null;
-  const errors = data?.errors ?? [];
-  if (res.status === 403 || res.status === 429 || errors.some((e) => e.type === 'RATE_LIMITED'))
+  if (res.status === 403 || res.status === 429 || data?.errors?.some((e) => e.type === 'RATE_LIMITED'))
     throw httpError(503, 'GitHub rate limit reached, try again shortly');
-  if (!res.ok || !data?.data?.search)
+  if (!res.ok || !data)
+    throw httpError(502, 'GitHub API error');
+  return data;
+}
+
+async function graphqlBatch(language, source, after)
+{
+  const data = await githubGraphql(SEARCH_GQL, { q: feedQuery(language) + source.query(), size: source.size, after }, 'feed');
+  if (!data.data?.search)
     throw httpError(502, 'GitHub API error');
   const { nodes, pageInfo } = data.data.search;
   const issues = nodes.filter((n) => n?.databaseId && n.repository).map((n) => ({
@@ -408,6 +416,43 @@ async function searchGoodFirstIssue({ language, page, minStars = STAR_LEVELS[0],
   };
 }
 
+// Is this issue still free for this person? The Coach page asks each time it opens, because the feed's facts can be
+// 20 minutes old and a saved issue's much older. One small call (1 point). Needs the token, like all of GraphQL.
+const CHECK_GQL = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { issue(number: $number) {
+    state
+    assignees(first: 10) { nodes { login } }
+    closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { state author { login } } }
+    comments(last: 30) { nodes { body createdAt authorAssociation author { login } } }
+  } }
+}`;
+// result: missing | mine | closed | pull_request | assigned | claimed | clear. The most important one wins.
+// 'mine': this person's own pull request or assignment. Never who else, or what they wrote.
+async function checkIssue({ repo, number, username })
+{
+  if (!process.env.GITHUB_API_TOKEN) throw httpError(503, 'Checking an issue needs GITHUB_API_TOKEN');
+  const [owner, name] = repo.split('/');
+  const data = await githubGraphql(CHECK_GQL, { owner, name, number }, 'issue check');
+  const issue = data.data?.repository?.issue;
+  if (!issue)
+  {
+    if (data.errors?.some((e) => e.type === 'NOT_FOUND')) return { result: 'missing' };
+    throw httpError(502, 'GitHub API error');
+  }
+  const { assignees, closedByPullRequestsReferences: prs, comments } = issue;
+  if (!assignees?.nodes || !prs?.nodes || !comments?.nodes)          // part of the answer is missing: not "clear"
+    throw httpError(502, 'GitHub API error');
+  const isMe = (person) => person?.login?.toLowerCase() === username.toLowerCase();
+  const linked = prs.nodes.filter(Boolean);
+  if (linked.some((pr) => pr.state !== 'CLOSED' && isMe(pr.author))) return { result: 'mine' };
+  if (issue.state === 'CLOSED') return { result: 'closed' };
+  if (linked.some((pr) => pr.state === 'OPEN')) return { result: 'pull_request' };
+  if (assignees.nodes.some(isMe)) return { result: 'mine' };
+  if (assignees.nodes.length) return { result: 'assigned' };
+  const claim = findClaim(comments.nodes.filter((c) => !isMe(c?.author)));
+  return claim ? { result: 'claimed', claim } : { result: 'clear' };
+}
+
 async function findLinkedPR({ repo, number, username })
 {
 
@@ -553,4 +598,4 @@ async function getHeadSha(repo)
     const [latest] = await res.json();
     return latest?.sha ?? null;
 }
-module.exports = { keepFeedWarm, groupByProject, parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, MAX_FEED_PAGE, STAR_LEVELS, feedCache,getRepoFiles,downloadFile,fetchFileText,firstFound,getProjectDocs,getHeadSha};
+module.exports = { keepFeedWarm, groupByProject, parseIssueUrl, checkIssue, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, MAX_FEED_PAGE, STAR_LEVELS, feedCache,getRepoFiles,downloadFile,fetchFileText,firstFound,getProjectDocs,getHeadSha};
