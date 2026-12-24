@@ -28,13 +28,18 @@ const FEED = {
         ['pyfolk/clihelper', 204, 'Help text for a hidden option still shows in usage', ['bug', 'good first issue'], 4],
         ['pyfolk/clihelper', 210, 'Document the --quiet flag in the README', ['docs', 'good first issue'], 0],
     ],
+    go: [
+        ['big-co/toolbox', 300, 'Someone wants this one', ['good first issue'], 1],
+        ...Array.from({ length: 14 }, (_, i) => ['big-co/toolbox', 301 + i, `Toolbox task ${i + 1}`, ['good first issue'], 0]),
+        ['small-co/parser', 7, 'Parser fails on an empty file', ['bug', 'good first issue'], 0],
+    ],
 };
 const ALL = Object.values(FEED).flat();
-const STARS = { 'acme/storefront': 1240, 'docs-co/handbook': 45, 'pyfolk/clihelper': 310, 'someone/tiny-test-repo': 2 };
+const STARS = { 'acme/storefront': 1240, 'docs-co/handbook': 45, 'pyfolk/clihelper': 310, 'someone/tiny-test-repo': 2, 'big-co/toolbox': 5200, 'small-co/parser': 60 };
 // Comments that make FirstPR flag an issue as asked for: #91 fresh, #12 three weeks old
-const CLAIMS = { 'acme/storefront#91': 1, 'docs-co/handbook#12': 21 };
+const CLAIMS = { 'acme/storefront#91': 1, 'docs-co/handbook#12': 21, 'big-co/toolbox#300': 1 };
 // Days since each repo last merged a pull request: storefront is active, handbook is quiet
-const LAST_MERGE = { 'acme/storefront': 2, 'docs-co/handbook': 300, 'pyfolk/clihelper': 50, 'someone/tiny-test-repo': 2 };
+const LAST_MERGE = { 'acme/storefront': 2, 'docs-co/handbook': 300, 'pyfolk/clihelper': 50, 'someone/tiny-test-repo': 2, 'big-co/toolbox': 1, 'small-co/parser': 3 };
 const issueId = (repo, number) => 900000 + ALL.findIndex(([r, n]) => r === repo && n === number);
 globalThis.fetch = async (input, init) =>
 {

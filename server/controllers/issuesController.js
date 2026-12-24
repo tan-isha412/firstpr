@@ -5,7 +5,7 @@ const { PROMPT_VERSION } = require('../prompts/explainIssue');
 const Issue=require('../models/Issue');
 const { chargeAi, refundAi } = require('../services/quotaService');
 const { explainIssue: generateExplanation }=require('../services/llmService');
-const { fetchIssue,searchGoodFirstIssue,FEED_LANGUAGES }=require('../services/githubService');
+const { fetchIssue,searchGoodFirstIssue,FEED_LANGUAGES,MAX_FEED_PAGE }=require('../services/githubService');
 // POST /api/issues/explain   body: { "url": "https://github.com/owner/repo/issues/123" }
 async function explainIssue(req,res,next)
 {
@@ -94,12 +94,19 @@ async function getIssue(req,res,next)
 }
 
 const PREVIEW_SIZE = 3;                     // issues a signed-out visitor sees
+// The best issue of each project first, so one project can't fill the preview
+function preview(issues)
+{
+    const seen = new Set();
+    const best = issues.filter((i) => !seen.has(i.repo) && seen.add(i.repo));
+    return [...best, ...issues.filter((i) => !best.includes(i))].slice(0, PREVIEW_SIZE);
+}
 async function getFeed(req,res,next)
 {
     try
     {
         const { language = 'javascript', page = '1' } = req.query;        const pageNum=Number(page);
-        if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > 10)
+        if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > MAX_FEED_PAGE)
             return res.status(400).json({message:"Invalid Page Number"});
         if(!FEED_LANGUAGES.includes(language))
             return res.status(400).json({message:"Language doesnt exist in this system"});
@@ -112,7 +119,7 @@ async function getFeed(req,res,next)
         const hideQuiet = req.query.hideQuiet === '1';        // leave out repos with no merged PR in 4 months
         const { issues, hasMore } = await searchGoodFirstIssue({ language, page: pageNum, minStars, hideClaimed, hideQuiet });
         if (!req.user)
-            return res.status(200).json({ issues: issues.slice(0, PREVIEW_SIZE), page: 1, hasMore: false, preview: true });
+            return res.status(200).json({ issues: preview(issues), page: 1, hasMore: false, preview: true });
         return res.status(200).json({ issues, page: pageNum, hasMore });
     }
     catch(error)
