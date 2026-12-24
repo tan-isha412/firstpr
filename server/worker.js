@@ -16,6 +16,8 @@ const CHECK_EVERY_HOURS = 24;
 const REFRESH_IF_USED_WITHIN_DAYS = 7;                       // Day 23: re-read only repos people actually open
 let lastUpdateCheck = 0;
 const EmbedUsage = require('./models/EmbedUsage');
+const PaidRead = require('./models/PaidRead');
+const { refundRead } = require('./services/quotaService');
 const { geminiDay, nextGeminiReset, savePause, clearPause } = require('./services/pauseService');
 // Day 23: embedding requests per day the worker may spend reading repos. The rest of Gemini's free
 // daily limit stays for users' searches (explain, chat, files), which need it to see the code.
@@ -71,6 +73,15 @@ async function claimNextJob()
     return (await claim({ source: 'user' })) ?? (await claim({}));   // users' jobs go before preindex/refresh
 }
 
+// Ends a job and returns who paid for it: { payment } (empty for a free read), or null if another worker has
+// the job now. Reading and removing the payment is ONE atomic step, so it can't be given back twice.
+async function endJob(mine, changes)
+{
+    const before = await RepoIndex.findOneAndUpdate(mine, { $set: { ...changes, lockedUntil: null, lockId: null }, $unset: { payment: 1 } },
+        { returnDocument: 'before' }).select('+payment').lean();
+    return before && { payment: before.payment };
+}
+
 // run = the indexing function. Tests pass a fake one (Day 18); the worker uses the real runIndexJob.
 async function processJob(job, run = runIndexJob)        // job = the doc claimNextJob returned
 {
@@ -100,10 +111,13 @@ async function processJob(job, run = runIndexJob)        // job = the doc claimN
     try
     {
         const { embedded, ...result } = await run(job.repo, stillOwns);
-        const done = await RepoIndex.updateOne(mine, {
-            status: 'ready', ...result, attempts: 0, error: null, lockedUntil: null, lockId: null, lastCheckedAt: new Date(),
-        });
-        if (done.matchedCount === 0) return lostJob();
+        const done = await endJob(mine, { status: 'ready', ...result, attempts: 0, error: null, lastCheckedAt: new Date() });
+        if (!done) return lostJob();
+        if (done.payment)                               // remembered, so this user never pays for this repo again
+        {
+            const paid = { user: done.payment.user, repo: job.repo };
+            await PaidRead.updateOne(paid, paid, { upsert: true }).catch((err) => console.error(`paid read of ${job.repo} not saved: ${err.message}`));
+        }
         console.log(`indexed ${job.repo} in ${Math.round((Date.now() - started) / 1000)} s, ${result.chunkCount} chunks, ${embedded ?? '?'} newly embedded (source=${job.source})`);
         await trimStorage(job.repo);
     }
@@ -123,10 +137,17 @@ async function processJob(job, run = runIndexJob)        // job = the doc claimN
         const retry = err.retryable !== false && job.attempts < 3;
         // GitHub said when it accepts requests again: trying before that would only use up the 3 attempts
         const nextTry = new Date(Math.max(minutesFromNow(2 ** job.attempts), err.retryAt ?? 0));
-        await RepoIndex.updateOne(mine, retry
-            ? { status: 'queued', queuedAt: nextTry, lockedUntil: null, lockId: null, error: err.message }
-            : { status: 'failed', lockedUntil: null, lockId: null, error: err.message });
-        console.error(`index failed ${job.repo} (attempt ${job.attempts}): ${err.message}${retry ? ', will retry' : ''}`);
+        let refunded = false;
+        if (retry)
+            await RepoIndex.updateOne(mine, { status: 'queued', queuedAt: nextTry, lockedUntil: null, lockId: null, error: err.message });
+        else
+        {
+            const ended = await endJob(mine, { status: 'failed', error: err.message });
+            if (!ended) return lostJob();
+            if (ended.payment)                          // no more tries: whoever paid gets it back
+                refunded = await refundRead(ended.payment).then(() => true, (e) => { console.error(`refund for ${job.repo} failed: ${e.message}`); return false; });
+        }
+        console.error(`index failed ${job.repo} (attempt ${job.attempts}): ${err.message}${retry ? ', will retry' : ''}${refunded ? ', AI uses given back' : ''}`);
     }
     finally
     {
