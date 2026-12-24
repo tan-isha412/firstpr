@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowUp, FileCode, RotateCcw, Square, TriangleAlert } from 'lucide-react';
 import { apiCall, apiStream } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { RichText } from '../utils/richText';
+import { SUGGESTIONS } from '../constants';
 
-const SUGGESTIONS = ['Where should I start?', 'How do I run this project locally?', 'What should my pull request include?'];
 const MAX_CHARS = 1000;
 
 // Notes under an answer: why it stopped early, paths we couldn't find in the repository.
@@ -149,7 +150,10 @@ export default function IssueChat({ contributionId, initial = [], grounded })
             )}
 
             {messages.length === 0 && (
-                <div className="suggestions" aria-label="Suggested questions">
+                <p className="meta">Ask one of these, or write your own. Each question uses 1 AI use.</p>
+            )}
+            {messages.length === 0 && (
+                <div className="suggestions" role="group" aria-label="Suggested questions">
                     {SUGGESTIONS.map((s) => (
                         <button key={s} type="button" className="choice" onClick={() => ask(s)} disabled={streaming}>{s}</button>
                     ))}
@@ -173,7 +177,7 @@ export default function IssueChat({ contributionId, initial = [], grounded })
                 />
                 <div className="composer-foot">
                     <span className="meta">
-                        {draft.length > MAX_CHARS * 0.8 ? `${MAX_CHARS - draft.length} characters left` : '1 AI use per question · Shift+Enter for a new line'}
+                        {draft.length > MAX_CHARS * 0.8 ? `${MAX_CHARS - draft.length} characters left` : '1 AI use per question. Shift+Enter for a new line.'}
                     </span>
                     {messages.length > 0 && !streaming && (
                         <button type="button" className="btn btn-ghost btn-sm" onClick={clear}><RotateCcw size={14} aria-hidden="true" /> New</button>
@@ -183,6 +187,7 @@ export default function IssueChat({ contributionId, initial = [], grounded })
                         : <button type="submit" className="btn btn-primary btn-sm" disabled={!draft.trim()}><ArrowUp size={15} aria-hidden="true" /> Ask</button>}
                 </div>
             </form>
+            <p className="meta">Your questions go to Google's Gemini AI. Leave out anything private. <Link to="/privacy">Privacy</Link></p>
         </div>
     );
 }

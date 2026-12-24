@@ -1,10 +1,12 @@
 import { Link } from 'react-router-dom';
+import { usePageTitle } from '../utils/usePageTitle';
 
 const CONTACT = import.meta.env.VITE_CONTACT_EMAIL;   // optional, set in Vercel
 
 // Plain-language privacy notice. Keep it true: update it whenever what FirstPR stores or sends changes.
 export default function PrivacyPage()
 {
+    usePageTitle('Privacy');
     return (
         <article className="legal" aria-labelledby="privacy-title">
             <h1 id="privacy-title">Privacy</h1>
