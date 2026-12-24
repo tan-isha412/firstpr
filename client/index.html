@@ -6,6 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f9fafb" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#14171f" media="(prefers-color-scheme: dark)" />
+    <!-- the headline's font: ask for it at once, not when the page first needs it -->
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/node_modules/@fontsource-variable/literata/files/literata-latin-opsz-normal.woff2" />
     <title>FirstPR: your first open-source contribution, coached</title>
     <meta name="description" content="Find good first issues that are really free to take, get them explained in plain English by AI, with AI hints until your PR is merged." />
     <!-- Open Graph: the preview card when the link is pasted on LinkedIn, WhatsApp, Slack or Discord -->
@@ -25,6 +27,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>FirstPR needs JavaScript. Turn it on in your browser, then reload this page.</noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
