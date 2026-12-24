@@ -1,10 +1,11 @@
 const { RepoIndex } = require('../models/RepoIndex');    
 const { CodeChunk } = require('../models/CodeChunk');    
-const { getRepoFiles, fetchFileText ,getProjectDocs} = require('./githubService');
+const { getRepoFiles, downloadFile ,getProjectDocs} = require('./githubService');
 const { chunkFile } = require('../utils/chunker');
 const { embedTexts } = require('./embeddingService');
 const { rankChunks } = require('./searchService');
 const MAX_CHUNKS = 800;
+const MAX_FAILED_SHARE = 0.1;      // more files than this don't download: the read fails and is tried again
 
 // Does the indexing work for one repo and returns the numbers to save. Throws if it fails.
 // The worker decides what a failure means (retry later or give up), so no status changes here.
@@ -25,13 +26,26 @@ async function runIndexJob(repo, stillOwns = async () => {})      // FIX: takes 
     }
     const keep = new Set();                                      // unchanged files: their chunks stay as they are
     const fresh = [];                                            // chunks of new or changed files
-    let chunkCount = 0, fileCount = 0;
+    let chunkCount = 0, fileCount = 0, failed = 0;
     for (const p of paths)
     {
         // Full: skip what doesn't fit instead of failing the whole repo. paths are already in priority
         // order (source, tests, docs), so a big repo keeps its most useful files.
         const old = stored.get(p);
-        if (old && shas[p] && old.blobSha === shas[p])
+        let text = null;                                         // null = keep what is stored
+        if (!(old && shas[p] && old.blobSha === shas[p]))
+        {
+            try { text = await downloadFile(repo, p); }
+            catch (err)
+            {
+                failed += 1;
+                // Limit used up: the other files won't come either. Too many missing: a read that looks
+                // finished but has no code is worse than one that says what went wrong.
+                if (err.retryAt || failed > paths.length * MAX_FAILED_SHARE) throw err;
+                if (!old) continue;                              // a new file: the next refresh gets it
+            }
+        }
+        if (text === null)                                       // unchanged, or not downloadable now: the old chunks stay
         {
             if (chunkCount + old.count > MAX_CHUNKS) continue;
             keep.add(p);
@@ -39,12 +53,13 @@ async function runIndexJob(repo, stillOwns = async () => {})      // FIX: takes 
             fileCount += 1;
             continue;
         }
-        const fileChunks = chunkFile(p, await fetchFileText(repo, p)).map((c) => ({ ...c, blobSha: shas[p] }));
+        const fileChunks = chunkFile(p, text).map((c) => ({ ...c, blobSha: shas[p] }));
         if (chunkCount + fileChunks.length > MAX_CHUNKS) continue;
         fresh.push(...fileChunks);
         chunkCount += fileChunks.length;
         if (fileChunks.length > 0) fileCount += 1;
     }
+    if (failed) console.warn(`${repo}: ${failed} of ${paths.length} files did not download and were skipped`);
     // Same text already stored (an index from before blob shas, or the untouched part of a changed file)?
     // Reuse that embedding instead of asking Gemini again.
     const vectorOf = new Map();
