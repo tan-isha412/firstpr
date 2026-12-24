@@ -1,19 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, Bookmark, BookmarkCheck, Clock, MessageSquare, Star } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bookmark, BookmarkCheck, Clock, MessageSquare } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { timeAgo } from '../utils/timeAgo';
 import { Inline } from '../utils/richText';
-import { compact } from '../utils/issueFacts';
 import ClaimNote from './ClaimNote';
-import RepoActivity from './RepoActivity';
 import SignInToSave from './SignInToSave';
 
 const MAX_TAGS = 3;
 const HIDDEN_LABELS = new Set(['good first issue', 'good-first-issue']);   // every issue in the feed has it
 
-// One issue in the feed. savedId = this user's saved contribution for it, if any (from GET /contributions).
+// One issue in the feed, inside its project (ProjectIssues shows the repo's name, stars and activity). savedId = this user's saved contribution for it, if any (from GET /contributions).
 export default function IssueCard({ issue, savedId })
 {
     const { user } = useAuth();
@@ -71,7 +69,6 @@ export default function IssueCard({ issue, savedId })
         <li className="issue-row">
             <div>
                 <div className="issue-head">
-                    <span className="issue-repo">{issue.repo} <span className="num">#{issue.number}</span></span>
                     <a className="issue-title" href={issue.url} target="_blank" rel="noopener noreferrer">
                         <Inline text={issue.title} /><ArrowUpRight size={15} aria-hidden="true" />
                     </a>
@@ -84,8 +81,7 @@ export default function IssueCard({ issue, savedId })
                 )}
                 {issue.claim && <ClaimNote claim={issue.claim} />}
                 <div className="issue-meta">
-                    {issue.stars != null && <span title={`${issue.stars} stars on GitHub`}><Star size={14} aria-hidden="true" /> {compact(issue.stars)}</span>}
-                    {issue.activity && <RepoActivity activity={issue.activity} />}
+                    <span className="num">#{issue.number}</span>
                     <span><Clock size={14} aria-hidden="true" /> Updated {timeAgo(issue.updatedAt)}</span>
                     <span><MessageSquare size={14} aria-hidden="true" /> {issue.comments} {issue.comments === 1 ? 'comment' : 'comments'}</span>
                 </div>

@@ -61,6 +61,17 @@ describe('feed', () =>
     });
     const ask = (days) => [{ body: 'Can I work on this?', createdAt: new Date(Date.now() - days * 86400e3).toISOString(), authorAssociation: 'NONE', author: { login: 'someone' } }];
     github.gqlFeed.java = Array.from({ length: 150 }, (_, i) => node(i + 1, i + 1 === 2 ? ask(1) : i + 1 === 4 ? ask(30) : []));
+    async function wholeFeed(language, cookie, filters = '')
+    {
+        const all = [];
+        for (let page = 1, more = true; more && page <= 20; page++)
+        {
+            const { body } = await request(app).get(`/api/issues/feed?language=${language}&page=${page}${filters}`).set('Cookie', cookie).expect(200);
+            all.push(...body.issues);
+            more = body.hasMore;
+        }
+        return all;
+    }
     async function withToken(fn)
     {
         process.env.GITHUB_API_TOKEN = 'test-token';
@@ -72,17 +83,21 @@ describe('feed', () =>
     {
         const cookie = cookieFor(await makeUser());
         const res = await request(app).get('/api/issues/feed?language=java').set('Cookie', cookie).expect(200);
-        assert.equal(res.body.issues.length, 20);
+        assert.equal(res.body.issues.length, 10);          // 10 projects a page, and here each has one issue
         assert.ok(res.body.issues.every((i) => i.stars >= 10), 'no repo under 10 stars');
         assert.equal(res.body.hasMore, true);
-        const fresh = res.body.issues.find((i) => i.number === 2);
-        const stale = res.body.issues.find((i) => i.number === 4);
-        assert.equal(fresh.claim.stale, false);
-        assert.equal(stale.claim.stale, true);
-        assert.equal(JSON.stringify(res.body).includes('Can I work on this'), false, 'comment text stays on the server');
-        // in a page, issues nobody asked for come first, then stale claims, then fresh ones
-        assert.equal(res.body.issues.at(-1).number, 2);
-        assert.equal(res.body.issues.at(-2).number, 4);
+        assert.ok(res.body.issues.every((i) => i.stars === 2000 && !i.claim && i.activity.level === 'active'), 'the best projects first');
+        const all = await wholeFeed('java', cookie);
+        assert.equal(all.length, 110);                      // 150 without the 40 repos with 5 stars
+        assert.equal(new Set(all.map((i) => i.githubIssueID)).size, 110, 'every issue once');
+        const at = (number) => all.findIndex((i) => i.number === number);
+        assert.equal(all[at(2)].claim.stale, false);
+        assert.equal(all[at(4)].claim.stale, true);
+        assert.equal(JSON.stringify(all).includes('Can I work on this'), false, 'comment text stays on the server');
+        // projects where every issue was asked for come after all free ones, and quiet projects are last
+        const firstQuiet = all.findIndex((i) => i.activity.level === 'quiet');
+        assert.ok(all.slice(firstQuiet).every((i) => i.activity.level === 'quiet'));
+        assert.deepEqual([at(2), at(4)].sort((a, b) => a - b), [firstQuiet - 2, firstQuiet - 1]);
     }));
 
     test('with a token: 1k+ stars, hiding claimed issues, and one shared GitHub read per language', () => withToken(async () =>
@@ -90,14 +105,14 @@ describe('feed', () =>
         const cookie = cookieFor(await makeUser());
         const callsBefore = github.gqlCalls;
         const big = await request(app).get('/api/issues/feed?language=java&stars=1000').set('Cookie', cookie).expect(200);
-        assert.equal(big.body.issues.length, 20);
+        assert.equal(big.body.issues.length, 10);
         assert.ok(big.body.issues.every((i) => i.stars >= 1000));
-        const page2 = await request(app).get('/api/issues/feed?language=java&stars=1000&page=2').set('Cookie', cookie).expect(200);
+        const page2 = await request(app).get('/api/issues/feed?language=java&stars=1000&page=3').set('Cookie', cookie).expect(200);
         assert.equal(page2.body.issues.length, 10);     // 30 of the 150 have 2000 stars
         assert.equal(page2.body.hasMore, false);
-        const hidden = await request(app).get('/api/issues/feed?language=java&hideClaimed=1').set('Cookie', cookie).expect(200);
-        assert.equal(hidden.body.issues.some((i) => i.number === 2), false, 'a fresh claim is hidden');
-        assert.equal(hidden.body.issues.some((i) => i.number === 4), true, 'a stale claim stays');
+        const hidden = await wholeFeed('java', cookie, '&hideClaimed=1');
+        assert.equal(hidden.some((i) => i.number === 2), false, 'a fresh claim is hidden');
+        assert.equal(hidden.some((i) => i.number === 4), true, 'a stale claim stays');
         assert.ok(github.gqlCalls - callsBefore <= 1, 'the pool from the first test is reused, plus at most one more batch');
         await request(app).get('/api/issues/feed?language=java&stars=7').set('Cookie', cookie).expect(400);
         await request(app).get('/api/issues/feed?language=java&hideClaimed=yes').set('Cookie', cookie).expect(400);
@@ -106,15 +121,15 @@ describe('feed', () =>
     test('with a token: each repo says if maintainers are active, and quiet repos can be hidden', () => withToken(async () =>
     {
         const cookie = cookieFor(await makeUser());
-        const all = await request(app).get('/api/issues/feed?language=java').set('Cookie', cookie).expect(200);
-        const quiet = all.body.issues.find((i) => i.number % 7 === 0);
-        const active = all.body.issues.find((i) => i.number === 1);
+        const all = await wholeFeed('java', cookie);
+        const quiet = all.find((i) => i.number % 7 === 0);
+        const active = all.find((i) => i.number === 1);
         assert.equal(quiet.activity.level, 'quiet');
         assert.equal(active.activity.level, 'active');
         assert.equal(active.activity.outsideMerged, 1);
         const hidden = await request(app).get('/api/issues/feed?language=java&hideQuiet=1').set('Cookie', cookie).expect(200);
-        assert.equal(hidden.body.issues.length, 20);
-        assert.ok(hidden.body.issues.every((i) => i.activity.level !== 'quiet'));
+        assert.equal(hidden.body.issues.length, 10);
+        assert.ok((await wholeFeed('java', cookie, '&hideQuiet=1')).every((i) => i.activity.level !== 'quiet'));
         await request(app).get('/api/issues/feed?language=java&hideQuiet=true').set('Cookie', cookie).expect(400);
     }));
 
@@ -138,6 +153,25 @@ describe('feed', () =>
         feedCache.get('python').expiresAt = Date.now() - 2 * 60 * 60 * 1000;   // two hours past its time
         github.gqlFeed.python = titled('newest');
         assert.deepEqual(await titles(), ['newest 1', 'newest 2', 'newest 3'], 'too old to show: loaded fresh first');
+    }));
+
+    test('a project with many issues comes as one project, complete, and cannot fill the preview', () => withToken(async () =>
+    {
+        // 'javascript' is used only here. 130 issues of one repo come first, so its count needs the second batch too.
+        const big = { ...node(1).repository, nameWithOwner: 'big/project' };
+        const many = Array.from({ length: 130 }, (_, i) => ({ ...node(i + 1, i === 0 ? ask(1) : []), databaseId: 20000 + i, repository: big }));
+        github.gqlFeed.javascript = [...many, ...[502, 503].map((n) => ({ ...node(n), repository: { ...big, nameWithOwner: `small/r${n}` } }))];
+        const cookie = cookieFor(await makeUser());
+        const { body } = await request(app).get('/api/issues/feed?language=javascript').set('Cookie', cookie).expect(200);
+        const repos = body.issues.map((i) => i.repo);
+        assert.equal(repos.filter((r) => r === 'big/project').length, 130, 'nothing is left out');
+        assert.equal(new Set(repos).size, 3);
+        assert.equal(repos.lastIndexOf('big/project') - repos.indexOf('big/project'), 129, 'one project after the other');
+        const numbers = body.issues.filter((i) => i.repo === 'big/project').map((i) => i.number);
+        assert.equal(numbers[0], 2, 'free, and the newest of those');
+        assert.equal(numbers.at(-1), 1, 'the one someone asked for is last');
+        const preview = await request(app).get('/api/issues/feed?language=javascript').expect(200);
+        assert.equal(new Set(preview.body.issues.map((i) => i.repo)).size, 3);
     }));
 
     test('a rejected GitHub token falls back to the plain search instead of breaking the feed', async () =>

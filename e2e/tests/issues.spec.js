@@ -4,7 +4,7 @@ test('save an issue from the feed, then move it across the board', async ({ page
 {
     await signIn('student');
     await page.goto('/');
-    const row = page.getByRole('listitem').filter({ hasText: 'Cart badge says' });
+    const row = page.locator('.issue-row').filter({ hasText: 'Cart badge says' });
     await row.getByRole('button', { name: 'Save' }).click();
     await expect(row.getByText('Saved', { exact: true })).toBeVisible();
     await expect(row.getByRole('link', { name: 'Get started' })).toBeVisible();
