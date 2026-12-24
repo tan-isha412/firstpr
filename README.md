@@ -54,7 +54,7 @@ Explanations are cached per issue and per commit, so the first person to open an
 
 ### Limits that keep it cheap
 
-- **20 AI uses per user per day.** Explain, a hint, or a chat question costs 1 each, and reading a new repo costs 5. Finding the files for an issue is free: it runs when the page opens, once per repo version, with its own limit of 30 new searches per user per day. The counter is updated with one atomic query, so 40 parallel requests can't overspend it (there's a test for this). If Gemini fails, the use is given back.
+- **20 AI uses per user per day.** Explain, a hint, or a chat question costs 1 each, and reading a new repo costs 5. Finding the files for an issue is free: it runs when the page opens, once per repo version, with its own limit of 30 new searches per user per day. The counter is updated with one atomic query, so 40 parallel requests can't overspend it (there's a test for this). If Gemini fails, the use is given back. A read that fails for good gives its 5 back once, also when it fails on a later day, and nobody pays for the same repo twice.
 - **Per-user rate limits** on AI routes, with a general limit on the rest.
 - Deleting your account keeps today's counter until midnight, so delete-and-sign-up-again doesn't reset it.
 

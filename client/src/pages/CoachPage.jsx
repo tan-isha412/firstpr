@@ -155,6 +155,7 @@ export default function CoachPage()
     const [files, setFiles] = useState(null);
     const [filesError, setFilesError] = useState('');
     const [filesTry, setFilesTry] = useState(0);                // "Try again" after a failed check or search
+    const [asking, setAsking] = useState(false);                // "Read the code" was clicked: a second click must not ask again
     const [ticks, toggleTick] = useChecklist(id);
     const explainTitle = useRef(null);
     const newHintRef = useRef(null);
@@ -231,11 +232,16 @@ export default function CoachPage()
     useEffect(() => {
         if (repoStatus !== 'queued' && repoStatus !== 'indexing') return;
         const timer = setInterval(async () => {
-            try { applyStatus(await apiCall(`/repos/status?repo=${encodeURIComponent(repo)}`)); }
+            try
+            {
+                const s = await apiCall(`/repos/status?repo=${encodeURIComponent(repo)}`);
+                applyStatus(s);
+                if (s.status === 'failed') refreshMe();          // the 5 AI uses came back: update the meter
+            }
             catch (err) { setFilesError(err.message); }
         }, repoStatus === 'queued' ? 10000 : 3000);
         return () => clearInterval(timer);
-    }, [repoStatus, repo]);
+    }, [repoStatus, repo, refreshMe]);
 
     // 3. When the repo is ready: the files for this issue
     useEffect(() => {
@@ -257,6 +263,7 @@ export default function CoachPage()
     async function readRepo()
     {
         setFilesError('');
+        setAsking(true);
         try
         {
             await apiCall('/repos/index', { method: 'POST', body: JSON.stringify({ repo }) });   // puts a ticket in the queue
@@ -266,6 +273,10 @@ export default function CoachPage()
         catch (err)
         {
             setFilesError(err.message);
+        }
+        finally
+        {
+            setAsking(false);
         }
     }
 
@@ -446,8 +457,8 @@ export default function CoachPage()
                             <>
                                 {repoInfo?.pause && <p>Today's limit for reading code is used up. You can ask now, but the read starts after {clockTime(repoInfo.pause.until)}.</p>}
                                 <p>FirstPR can read this repository and list the code that matches this issue. Explanations and answers then use the code too.</p>
-                                <p className="meta">It waits in a line first, so it can take a while. If the read fails, you don't get the AI uses back. The search after it is free.</p>
-                                <button className="btn btn-secondary btn-sm" onClick={readRepo}>
+                                <p className="meta">It waits in a line first, so it can take a while. If the read fails, you get the AI uses back. The search after it is free.</p>
+                                <button className="btn btn-secondary btn-sm" onClick={readRepo} disabled={asking}>
                                     {repoStatus === 'failed' ? 'Try again' : 'Read the code'} <span className="cost">5 AI uses</span>
                                 </button>
                             </>
@@ -463,7 +474,7 @@ export default function CoachPage()
                         {repoStatus === 'queued' && repoInfo?.source !== 'user' && (
                             <>
                                 <p>FirstPR already plans to read this repository in the background.{repoInfo?.pause && <> Today's limit for reading code is used up, so the read starts after {clockTime(repoInfo.pause.until)}.</>}</p>
-                                <button className="btn btn-secondary btn-sm" onClick={readRepo}>Read it now <span className="cost">free</span></button>
+                                <button className="btn btn-secondary btn-sm" onClick={readRepo} disabled={asking}>Read it now <span className="cost">free</span></button>
                             </>
                         )}
                         {repoStatus === 'indexing' && (

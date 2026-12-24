@@ -92,3 +92,28 @@ test('reading the code: the page says when a pause ends, before and after paying
     await page.reload();
     await expect(panel).toContainText('The read takes a few minutes once it starts');
 });
+
+test('reading the code: a failed read gives the AI uses back, and the meter shows it without a reload', async ({ page, signIn }) =>
+{
+    let status = { status: 'not_indexed' };
+    let left = 20;
+    await page.route('**/api/repos/status?**', (route) => route.fulfill({ json: status }));
+    await page.route('**/api/repos/index', (route) => { left = 15; status = { status: 'indexing', source: 'user' }; return route.fulfill({ status: 202, json: status }); });
+    await page.route('**/api/auth/me', async (route) =>
+    {
+        const response = await route.fetch();
+        const body = await response.json();
+        return route.fulfill({ response, json: body.ai ? { ...body, ai: { ...body.ai, left } } : body });
+    });
+    await signIn('student');
+    await openSavedIssue(page);
+    const panel = page.getByRole('region', { name: 'Code that matches this issue' });
+    await expect(panel).toContainText('If the read fails, you get the AI uses back.');
+    await panel.getByRole('button', { name: /Read the code/ }).click();
+    await expect(page.getByText(/AI uses left/)).toContainText('15');
+    left = 20;
+    status = { status: 'failed', source: 'user', error: 'Repository not found (deleted, renamed or private)' };
+    await expect(panel).toContainText('Repository not found');
+    await expect(page.getByText(/AI uses left/)).toContainText('20');
+    await expect(panel.getByRole('button', { name: /Try again/ })).toBeEnabled();
+});

@@ -1,8 +1,28 @@
 const {RepoIndex}=require('../models/RepoIndex');
 const httpError=require('../utils/httpError');
-const { chargeAi } = require('../services/quotaService');
+const PaidRead = require('../models/PaidRead');
+const { chargeAi, refundRead, today } = require('../services/quotaService');
 const { markUsed } = require('../services/indexService');
 const { currentPause } = require('../services/pauseService');
+const READ_COST = 5;
+
+// Puts the repo in the users' line, in one atomic step. null = another request was faster.
+async function takeTicket(repo, payment)
+{
+    try
+    {
+        return await RepoIndex.findOneAndUpdate(
+            { repo, status: { $nin: ['queued', 'indexing', 'ready'] } },
+            { status: 'queued', queuedAt: new Date(), attempts: 0, error: null, lockedUntil: null, source: 'user', lastUsedAt: new Date(), payment },
+            { upsert: true, returnDocument: 'after' }
+        );
+    }
+    catch (err)
+    {
+        if (err.code === 11000) return null;       // the row exists and is in line (or ready) already
+        throw err;
+    }
+}
 async function startIndex(req,res,next)
 {
     const {repo}=req.body;
@@ -25,13 +45,20 @@ async function startIndex(req,res,next)
     }
     if (existing?.status === 'queued' || existing?.status === 'indexing')
         return res.status(202).json(existing);
-    await chargeAi(req.user._id,5);
-    const ticket = await RepoIndex.findOneAndUpdate(
-        { repo: repo.toLowerCase() },
-        { status: 'queued', queuedAt: new Date(), attempts: 0, error: null, lockedUntil: null, source: 'user', lastUsedAt: new Date() },
-        { upsert: true, returnDocument: 'after' }
-    );
-    return res.status(202).json(ticket);
+    // Paid for this repo before, and its code was removed to save space? Reading it again is free.
+    const free = await PaidRead.exists({ user: req.user._id, repo: repo.toLowerCase() });
+    const payment = free ? null : { user: req.user._id, cost: READ_COST, day: today() };
+    if (payment) await chargeAi(req.user._id, READ_COST);
+    let ticket;
+    try { ticket = await takeTicket(repo.toLowerCase(), payment); }
+    catch (err) { if (payment) await refundRead(payment); throw err; }
+    if (ticket)
+    {
+        ticket.payment = undefined;                                    // who paid is nobody else's business
+        return res.status(202).json(ticket);
+    }
+    if (payment) await refundRead(payment);                            // someone else's request was first and paid for it
+    return res.status(202).json(await RepoIndex.findOne({ repo: repo.toLowerCase() }));
 }
 async function getIndexStatus(req,res,next)
 {
