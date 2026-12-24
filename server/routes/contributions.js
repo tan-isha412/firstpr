@@ -1,9 +1,9 @@
 const express=require('express');
 const router=express.Router();
 const requireLogin=require('../middleware/requireAuth.js');
-const { aiLimiter } = require('../middleware/security.js');
+const { aiLimiter, fileSearchLimiter } = require('../middleware/security.js');
 const { validate, schemas } = require('../middleware/validate.js');
-const {getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution, syncContributions, getRelevantFiles}=require('../controllers/contributionController.js');
+const {getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution, syncContributions, getSavedFiles, searchFiles}=require('../controllers/contributionController.js');
 const { askAboutIssue, clearChat } = require('../controllers/chatController.js');
 const id = validate({ params: schemas.idParam });
 
@@ -18,7 +18,7 @@ router.route('/:id')
     .delete(id, deleteContribution);
 router.post('/:id/hint', id, aiLimiter, getHint);
 router.post('/:id/sync', id, syncContribution);
-router.get('/:id/files', id, getRelevantFiles);
+router.get('/:id/files', id, getSavedFiles, fileSearchLimiter, searchFiles);   // saved answer first: only a new search counts
 router.post('/:id/chat', id, aiLimiter, validate({ body: schemas.chat }), askAboutIssue);   // Day 17: streams the answer
 router.delete('/:id/chat', id, clearChat);
 module.exports=router;
