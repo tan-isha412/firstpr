@@ -1,5 +1,7 @@
 const SiteUsage = require('../models/SiteUsage');
+const EmbedUsage = require('../models/EmbedUsage');
 const { today } = require('./quotaService');
+const { geminiDay } = require('./pauseService');
 
 // What one Gemini call used, logged as a JSON line (CloudWatch) and added to today's SiteUsage row.
 // On the free tier this costs ₹0. paidInr shows what the paid tier would charge, so you can see the
@@ -33,6 +35,8 @@ async function recordUsage(kind, usage, { log = true } = {})
             { $inc: { calls: 1, inputTokens, outputTokens, paidInr, [`kinds.${kind}`]: 1 } },
             { upsert: true },
         );
+        if (kind === 'index' || kind === 'search')           // embeddings: also per Gemini day, for the worker's budget
+            await EmbedUsage.updateOne({ day: geminiDay() }, { $inc: { [kind]: 1 } }, { upsert: true });
     }
     catch (err)
     {
