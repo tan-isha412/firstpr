@@ -45,12 +45,50 @@ function githubHeaders()
   return headers;
 }
 
+// GitHub's own explanation, from the JSON body of an error answer ('' if there is none)
+const githubMessage = async (res) => String((await res.clone().json().catch(() => null))?.message ?? '').slice(0, 200);
+
+// One log line per refused or failed call, so the cause can be found later. The path only, never the
+// query or headers. A 404 is a normal answer (a deleted issue), so it isn't logged.
+async function logGithubError(res, path)
+{
+  if (res.ok || res.status === 404) return;
+  const left = res.headers.get('x-ratelimit-remaining');
+  console.warn(`GitHub answered ${res.status} for ${path}: ${await githubMessage(res) || 'no message'}`
+    + ` (requests left: ${left ?? '?'}, request id: ${res.headers.get('x-github-request-id') ?? '?'})`);
+}
+
+// Why couldn't a repository be read? The message is shown to the user and saved with the job.
+// retryable: false = trying again won't help. retryAt = when GitHub accepts requests again.
+const MAX_LIMIT_WAIT_MS = 60 * 60 * 1000;      // GitHub's limits last an hour at most
+async function readError(res)
+{
+  const { status } = res;
+  const permanent = { 404: 'Repository not found (deleted, renamed or private)', 409: 'This repository is empty', 451: 'GitHub blocked this repository for legal reasons' };
+  if (permanent[status])
+    return Object.assign(httpError(status === 404 ? 404 : 502, permanent[status]), { retryable: false });
+  if (status === 401)
+    return httpError(502, "GitHub did not accept FirstPR's access token (401)");
+  const retryAfter = Number(res.headers.get('retry-after'));
+  const spent = res.headers.get('x-ratelimit-remaining') === '0';
+  if (status === 429 || (status === 403 && (spent || retryAfter > 0 || /rate limit/i.test(await githubMessage(res)))))
+  {
+    const asked = retryAfter > 0 ? retryAfter * 1000
+      : spent ? Number(res.headers.get('x-ratelimit-reset')) * 1000 - Date.now() : 0;
+    const wait = Math.min(Math.max(asked || 0, 60 * 1000), MAX_LIMIT_WAIT_MS);       // no time given: a minute, as GitHub's docs ask
+    return Object.assign(httpError(503, `GitHub's request limit is used up for now (${status})`), { retryAt: new Date(Date.now() + wait + 5000) });
+  }
+  return httpError(502, `GitHub could not send the repository (${status})`);
+}
+
 // fetch with an 8 s timeout; no response at all becomes 504 or 502
 async function githubFetch(url)
 {
   try
   {
-    return await fetch(url, { headers: githubHeaders(), signal: AbortSignal.timeout(8000) });
+    const res = await fetch(url, { headers: githubHeaders(), signal: AbortSignal.timeout(8000) });
+    await logGithubError(res, new URL(url).pathname);
+    return res;
   }
   catch (err)
   {
@@ -174,6 +212,7 @@ async function graphqlBatch(language, after)
   {
     throw httpError(err.name === 'TimeoutError' ? 504 : 502, err.name === 'TimeoutError' ? 'GitHub took too long to respond' : 'Could not reach GitHub');
   }
+  await logGithubError(res, '/graphql (feed)');
   if (res.status === 401)
     throw Object.assign(httpError(502, 'GitHub token rejected'), { badToken: true });
   const data = res.ok ? await res.json().catch(() => null) : null;
@@ -320,8 +359,7 @@ async function findLinkedPR({ repo, number, username })
 async function listTree(repo, treeSha, recursive)
 {
     const response = await githubFetch(`https://api.github.com/repos/${repo}/git/trees/${treeSha}${recursive ? '?recursive=1' : ''}`);
-    if (response.status == 404) throw httpError(404, 'No such repo present');
-    if (!response.ok) throw httpError(502, 'Could not read the repository');
+    if (!response.ok) throw await readError(response);
     try { return await response.json(); }
     catch { throw httpError(504, 'GitHub took too long to respond'); }   // the 8 s limit can hit while a big list is still arriving
 }
@@ -384,20 +422,26 @@ async function getRepoFiles(repo)
     const shas = Object.fromEntries(wanted.map((i) => [i.path, i.sha]));
     return { commitSha, paths, shas };
 }
-async function fetchFileText(repo,path)
+// One file's text. '' = the file doesn't exist. Throws when GitHub refused or failed, so the
+// indexer can tell "no such file" from "couldn't get it now".
+async function downloadFile(repo,path)
 {
+  let response;
   try
   {
-    const response=await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/${path}`,
+    response=await fetch(`https://raw.githubusercontent.com/${repo}/HEAD/${path}`,
       {signal:AbortSignal.timeout(8000)});
-    if(!response.ok) throw httpError(500, 'Could not read the repository');
-    return await response.text();
+    if(response.ok) return await response.text();
   }
   catch(err)
   {
-    return '';
+    throw httpError(err.name==='TimeoutError' ? 504 : 502, err.name==='TimeoutError' ? 'GitHub took too long to respond' : 'Could not reach GitHub');
   }
+  if(response.status===404) return '';
+  throw await readError(response);
 }
+// The same for optional files (README, CONTRIBUTING): a problem counts as "not there"
+const fetchFileText = (repo,path) => downloadFile(repo,path).catch(() => '');
 async function firstFound(repo, paths)
 {
   for(const p of paths)
@@ -426,4 +470,4 @@ async function getHeadSha(repo)
     const [latest] = await res.json();
     return latest?.sha ?? null;
 }
-module.exports = { keepFeedWarm, parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, STAR_LEVELS, feedCache,getRepoFiles,fetchFileText,firstFound,getProjectDocs,getHeadSha};
+module.exports = { keepFeedWarm, parseIssueUrl, findLinkedPR, fetchIssue, searchGoodFirstIssue, FEED_LANGUAGES, STAR_LEVELS, feedCache,getRepoFiles,downloadFile,fetchFileText,firstFound,getProjectDocs,getHeadSha};
