@@ -40,6 +40,16 @@ const repoIndexSchema= new mongoose.Schema(
         lockId:        { type: String },                     // which claim owns the lease (fencing token): every write checks it
         lastCheckedAt: { type: Date },                       // last time we checked GitHub for a new commit (Part 4)
         lastUsedAt:    { type: Date },                       // Day 23: last time someone used it; only repos used in 7 days are refreshed
+        // Who paid for the read in progress. The step that ends the job also removes it, so it is given back
+        // at most once. Not selected by default: the API sends these documents to everyone.
+        payment: {
+            type: new mongoose.Schema({
+                user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+                cost: { type: Number },
+                day:  { type: String },                      // IST day of the charge, for the site's count
+            }, { _id: false }),
+            select: false,
+        },
         source:        { type: String, enum: ['user', 'preindex', 'refresh'], default: 'user' },   // who asked
     },
     {

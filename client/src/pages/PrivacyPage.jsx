@@ -18,6 +18,7 @@ export default function PrivacyPage()
                 <li><strong>Your choices:</strong> the languages you picked and how much help you want.</li>
                 <li><strong>Your work:</strong> the issues you saved, their status, the hints you opened, your chat questions and answers (the last 40 per issue), and the pull request FirstPR found for you on GitHub.</li>
                 <li><strong>A daily counter</strong> of how many AI uses you have left.</li>
+                <li><strong>The repositories you used AI uses to read,</strong> so you get them back if a read fails, and never pay for the same repository twice.</li>
             </ul>
             <p>Explanations of issues and the index of a repository's code are about public GitHub content. They are shared by everyone who opens the same issue and contain nothing about you. FirstPR also counts how much AI the whole site uses each day (numbers only, nothing about who used it).</p>
 
@@ -45,7 +46,7 @@ export default function PrivacyPage()
             <h2>Questions</h2>
             <p>FirstPR is a student project.</p>
             {CONTACT && <p>For any other question about your data, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>}
-            <p className="meta">Last updated 22 December 2026.</p>
+            <p className="meta">Last updated 24 December 2026.</p>
         </article>
     );
 }

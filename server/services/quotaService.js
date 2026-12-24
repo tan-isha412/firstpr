@@ -59,9 +59,19 @@ async function refundAi(userId, cost = 1)
     await refundUser(userId, cost);
     await SiteUsage.updateOne({ day: today(), uses: { $gte: cost } }, { $inc: { uses: -cost } });   // and the site's count
 }
+// Give back what a failed read cost (payment = { user, cost, day } from RepoIndex). A read can wait for
+// hours, so it may fail on a later day than the charge. The user's old count is gone by then: they get the
+// uses on top of the new day's (the count goes below 0). The site's count is corrected on the day of the charge.
+async function refundRead({ user, cost, day })
+{
+    const now = today();
+    await User.updateOne({ _id: user, 'aiUsage.day': { $ne: now } }, { $set: { aiUsage: { day: now, count: 0 } } });
+    await User.updateOne({ _id: user, 'aiUsage.day': now }, { $inc: { 'aiUsage.count': -cost } });
+    await SiteUsage.updateOne({ day, uses: { $gte: cost } }, { $inc: { uses: -cost } });
+}
 function aiLeft(user)
 {
     if (user.aiUsage?.day !== today()) return DAILY_AI_LIMIT;
     return Math.max(0, DAILY_AI_LIMIT - user.aiUsage.count);
 }
-module.exports = { chargeAi, refundAi, aiLeft, DAILY_AI_LIMIT, siteDailyLimit, today };
+module.exports = { chargeAi, refundAi, refundRead, aiLeft, DAILY_AI_LIMIT, siteDailyLimit, today };
