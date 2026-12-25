@@ -5,7 +5,7 @@ test('save an issue from the feed, then follow it on My issues', async ({ page, 
     await signIn('student');
     await page.goto('/');
     const row = page.locator('.issue-row').filter({ hasText: 'Cart badge says' });
-    await row.getByRole('button', { name: 'Save' }).click();
+    await row.getByRole('button', { name: /^Save for later/ }).click();
     await expect(row.getByText('Saved', { exact: true })).toBeVisible();
     await expect(row.getByRole('link', { name: 'Get started' })).toBeVisible();
 
