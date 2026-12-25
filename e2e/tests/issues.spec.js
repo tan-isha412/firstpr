@@ -24,3 +24,16 @@ test('save an issue from the feed, then move it across the board', async ({ page
     await card.getByRole('button', { name: 'Remove from my issues' }).click();
     await expect(page.locator('.task-card')).toHaveCount(0);
 });
+
+test('settings have their own page', async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await page.goto('/settings');
+    await page.getByRole('button', { name: 'Go', exact: true }).click();
+    await page.getByRole('button', { name: 'Save preferences' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+    await page.goto('/');
+    await page.getByRole('link', { name: /^Settings for/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Go/ })).toHaveAttribute('aria-pressed', 'true');
+});
