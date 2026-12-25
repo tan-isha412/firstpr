@@ -1,7 +1,7 @@
 const Contribution=require('../models/Contribution');
 const Issue=require('../models/Issue');
 const {generateHint}=require('../services/llmService');
-const {findLinkedPR,fetchIssue}=require('../services/githubService');
+const {checkIssue,findLinkedPR,fetchIssue}=require('../services/githubService');
 const httpError=require('../utils/httpError');
 const {RepoIndex}=require('../models/RepoIndex');
 const {findRelevantFiles, markUsed}=require('../services/indexService');
@@ -145,6 +145,14 @@ async function syncContribution(req,res,next)
     await c.save();
     res.json(c);
 }
+// Is the issue still free? Only an answer for the page: nothing is saved, and the card doesn't change.
+async function checkContribution(req,res)
+{
+    const c=await Contribution.findOne({ _id: req.params.id, user: req.user._id }).populate('issue');
+    if(!c) throw httpError(404,'Contribution not found');
+    const found=await checkIssue({ repo: c.issue.repo, number: c.issue.number, username: req.user.userName });
+    res.json({ ...found, checkedAt: new Date() });
+}
 async function syncContributions(req,res,next)
 {
     const tenMinAgo = new Date(Date.now() - 10 * 60 * 1000);
@@ -207,4 +215,4 @@ async function searchFiles(req,res)
     await Contribution.updateOne({ _id: c._id }, { relevantFiles: files, filesCommitSha: version });
     res.json({ repo, files });
 }
-module.exports={getSavedFiles,searchFiles,getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution,syncContributions}
+module.exports={getSavedFiles,searchFiles,getContributions,updateContribution,createContribution,deleteContribution,getHint,fetchContribution,syncContribution,syncContributions,checkContribution}

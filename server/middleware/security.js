@@ -76,6 +76,18 @@ const fileSearchLimiter = rateLimit({
     message: { message: 'You searched the code for many issues today. Please try this one again tomorrow.' },
 });
 
+// The Coach page checks its issue on GitHub each time it opens. All users share FirstPR's GitHub token,
+// so one user can't use it up by reloading.
+const ISSUE_CHECKS = 30;
+const issueCheckLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: ISSUE_CHECKS,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    keyGenerator: (req) => `user:${req.user._id}`,               // after requireLogin
+    message: { message: 'Too many checks in a short time. Please wait a few minutes.' },
+});
+
 // Fail fast on a broken deploy: without these the API can't work at all.
 // Other missing settings only switch a feature off, so they are warnings.
 function checkEnv()
@@ -93,4 +105,4 @@ function checkEnv()
         console.warn('JWT_SECRET is shorter than 32 characters; use a long random value');
 }
 
-module.exports = { requestLog, requireJson, apiLimiter, aiLimiter, fileSearchLimiter, FILE_SEARCHES_PER_DAY, checkEnv };
+module.exports = { requestLog, requireJson, apiLimiter, aiLimiter, fileSearchLimiter, FILE_SEARCHES_PER_DAY, issueCheckLimiter, ISSUE_CHECKS, checkEnv };

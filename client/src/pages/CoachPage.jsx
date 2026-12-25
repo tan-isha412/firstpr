@@ -8,6 +8,7 @@ import { Inline } from '../utils/richText';
 import IssueChat from '../components/IssueChat';
 import PrChecklist from '../components/PrChecklist';
 import BeforeYouCode from '../components/BeforeYouCode';
+import IssueCheck from '../components/IssueCheck';
 import Difficulty from '../components/Difficulty';
 import { RUNGS } from '../constants';
 import SignInCheck from '../components/SignInCheck';
@@ -363,6 +364,7 @@ export default function CoachPage()
                         </span>
                     )}
                 </div>
+                {(data.status === 'saved' || data.status === 'working') && !data.pr?.url && <IssueCheck key={id} contributionId={id} />}
             </header>
             <p className="visually-hidden" role="status">{announce}</p>
 
