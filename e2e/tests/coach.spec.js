@@ -6,6 +6,7 @@ async function openSavedIssue(page)
     const row = page.locator('.issue-row').filter({ hasText: 'Cart badge says' });
     await row.getByRole('button', { name: 'Save' }).click();
     await row.getByRole('link', { name: 'Get started' }).click();   // straight to the issue's page
+    await expect(page).toHaveURL(/\/my\/[0-9a-f]{24}$/);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Cart badge says');
 }
 const meter = (page) => page.locator('.ai-meter strong');
@@ -19,13 +20,13 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
     // Explain
     await page.getByRole('button', { name: /Explain this issue/ }).click();
     await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();
-    await expect(page.locator('.facts')).toContainText('easy');
+    await expect(page.locator('.coach .difficulty')).toContainText('easy');
     await expect(meter(page)).toHaveText('19');
 
     // First hint
-    await page.getByRole('button', { name: /Show hint 1/ }).click();
+    await page.getByRole('button', { name: /Give me a hint/ }).click();
     await expect(page.getByText('What happens when the count is exactly one?')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Show hint 2/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Next hint/ })).toBeVisible();
     await expect(meter(page)).toHaveText('18');
 
     // Chat: the answer streams in, the question box clears, and the page stays where it was
@@ -44,23 +45,118 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
     await expect(page.locator('.chat-log')).toContainText('add one for a single product.');
 });
 
-test('before opening a PR: a checklist that remembers ticks, and a description to copy', async ({ page, signIn, context }) =>
+test('one task at a time: comment, fix, pull request, review, and back again', async ({ page, signIn, context }) =>
 {
     await signIn('student');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await context.route('https://github.com/**', (route) => route.fulfill({ body: 'GitHub' }));
     await openSavedIssue(page);
-    const list = page.locator('.pr-checklist');
-    await expect(list.getByRole('heading')).toContainText('0 of 6');
+    const here = page.getByRole('list', { name: 'Your route' }).locator('[aria-current=step]');
+    const title = (name) => page.getByRole('heading', { level: 2, name });
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    await expect(here).toContainText('Understand');
 
-    await list.getByRole('checkbox', { name: /Run the tests/ }).check();
-    await expect(list.getByRole('heading')).toContainText('1 of 6');
+    // Without the AI: the page still goes on
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
+    await expect(here).toContainText('Fix');
+    await expect(title('Tell the maintainer you want it')).toBeFocused();
+    const box = page.getByRole('textbox', { name: /Your comment/ });
+    await box.fill('My own plan');
     await page.reload();
-    await expect(list.getByRole('checkbox', { name: /Run the tests/ })).toBeChecked();
+    await expect(box).toHaveValue('My own plan');
+    const [github] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Copy and open the issue' }).click()]);
+    expect(github.url()).toMatch(/github\.com\/acme\/storefront\/issues\/88$/);
+    await github.close();
+    await page.bringToFront();
+    expect(await copied()).toBe('My own plan');
 
-    await list.getByRole('button', { name: 'Copy PR description' }).click();
-    await expect(list.getByRole('button', { name: 'Copied' })).toBeVisible();
-    const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toMatch(/^Fixes #\d+\r?\n\r?\n## What changed/);   // Windows clipboards use \r\n
+    await page.getByRole('button', { name: 'I commented' }).click();
+    await expect(title('Write the fix')).toBeFocused();
+    await page.getByRole('checkbox').first().check();
+    await page.reload();
+    await expect(page.getByRole('checkbox').first()).toBeChecked();
+    await page.getByRole('button', { name: 'My fix is ready' }).click();
+
+    await expect(title('Open your pull request')).toBeFocused();
+    await page.getByRole('checkbox', { name: /The tests pass/ }).check();
+    const [compare] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Copy description and open GitHub' }).click()]);
+    expect(compare.url()).toContain('/acme/storefront/compare');
+    await compare.close();
+    await page.bringToFront();
+    expect(await copied()).toMatch(/^Fixes #88\r?\n\r?\n## What changed/);   // Windows clipboards use \r\n
+
+    // GitHub has no pull request from this person yet (the real API)
+    await page.getByRole('button', { name: 'I opened it' }).click();
+    await expect(page.getByRole('alert')).toContainText('found no pull request from you');
+
+    // Now it has one: made-up answers with the API's shape
+    const id = page.url().split('/').at(-1);
+    const saved = await page.evaluate((i) => fetch(`/api/contributions/${i}`).then((r) => r.json()), id);
+    const pr = (number, state = 'open') => ({ ...saved, status: state === 'merged' ? 'merged' : 'pr_opened', lastSyncedAt: new Date().toISOString(), pr: { url: `https://github.com/acme/storefront/pull/${number}`, number, repo: 'acme/storefront', state } });
+    let answer = pr(231);
+    await page.route('**/api/contributions/*/sync', (route) => route.fulfill({ json: answer }));
+    await page.getByRole('button', { name: 'I opened it' }).click();
+    await expect(title('Now the maintainer reads your fix')).toBeFocused();
+    await expect(here).toContainText('Review');
+    await expect(page.locator('.gh-status')).toContainText('Pull request #231');
+
+    // Not this one: back one step, and the same pull request doesn't count until they say so
+    await page.getByRole('button', { name: 'Go back one step' }).click();
+    await expect(title('Open your pull request')).toBeFocused();
+    await page.getByRole('button', { name: 'I opened it' }).click();
+    await expect(page.getByRole('alert')).toContainText('found only pull request #231');
+    answer = pr(240);
+    await page.getByRole('button', { name: 'I opened it' }).click();
+    await expect(page.locator('.gh-status')).toContainText('Pull request #240');
+
+    answer = pr(240, 'closed');
+    await page.getByRole('button', { name: 'Check GitHub' }).click();
+    await expect(title('This pull request is closed')).toBeVisible();
+    answer = pr(240, 'merged');
+    await page.getByRole('button', { name: 'Check GitHub' }).click();
+    await expect(title("Merged. You're an open-source contributor.")).toBeFocused();
+});
+
+test('on a phone the coach is a sheet over the page', async ({ page, signIn }) =>
+{
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn('student');
+    await openSavedIssue(page);
+    await page.getByRole('button', { name: /Explain this issue/ }).click();
+    const coach = page.getByRole('dialog', { name: 'Your AI coach' });
+    await expect(coach).toContainText('The cart badge shows "1 items"');          // it opens by itself with the answer
+    await expect(coach.getByRole('button', { name: 'Close the coach' })).toBeFocused();
+    await expect(page.locator('.navbar')).toHaveAttribute('inert', '');
+    await page.keyboard.press('Escape');
+    await expect(coach).toBeHidden();
+    await expect(page.getByRole('button', { name: /Ask your coach/ })).toBeFocused();
+    await expect(page.locator('.navbar')).not.toHaveAttribute('inert', '');
+
+    // The chat is still there after the sheet closes and the task changes
+    await page.getByRole('button', { name: /Ask your coach/ }).click();
+    await coach.getByRole('textbox').fill('Where do I start?');
+    await coach.getByRole('button', { name: /^Ask/ }).click();
+    await expect(coach.locator('.chat-log')).toContainText('add one for a single product.');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'I commented' }).click();
+    await page.getByRole('button', { name: /Ask your coach/ }).click();
+    await expect(coach.locator('.chat-log')).toContainText('add one for a single product.');
+});
+
+test('no AI uses left: the page says so, and the work can go on', async ({ page, signIn }) =>
+{
+    await page.route('**/api/auth/me', async (route) =>
+    {
+        const response = await route.fetch();
+        const body = await response.json();
+        return route.fulfill({ response, json: body.ai ? { ...body, ai: { ...body.ai, left: 0 } } : body });
+    });
+    await signIn('student');
+    await openSavedIssue(page);
+    await expect(page.locator('.coach')).toContainText('No AI uses left today');
+    await expect(page.getByRole('button', { name: /Explain this issue/ })).toBeDisabled();
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
+    await expect(page.getByRole('heading', { name: 'Tell the maintainer you want it' })).toBeVisible();
 });
 
 // The worker isn't part of these tests, so the status answer is a made-up one with the API's shape
@@ -70,7 +166,7 @@ test('reading the code: the page says when a pause ends, before and after paying
     await page.route('**/api/repos/status?**', (route) => route.fulfill({ json: answer }));
     const at = (daysAhead, h, m, s = 0) => { const d = new Date(); d.setDate(d.getDate() + daysAhead); d.setHours(h, m, s, 0); return d.toISOString(); };
     const pause = { until: at(1, 13, 29, 59), reason: 'gemini' };          // Gemini's times end a second early: shown as 1:30
-    const panel = page.getByRole('region', { name: 'Code that matches this issue' });
+    const panel = page.getByRole('region', { name: 'The code of this project' });
 
     answer = { status: 'not_indexed', pause };
     await signIn('student');
@@ -107,7 +203,7 @@ test('reading the code: a failed read gives the AI uses back, and the meter show
     });
     await signIn('student');
     await openSavedIssue(page);
-    const panel = page.getByRole('region', { name: 'Code that matches this issue' });
+    const panel = page.getByRole('region', { name: 'The code of this project' });
     await expect(panel).toContainText('If the read fails, you get the AI uses back.');
     await panel.getByRole('button', { name: /Read the code/ }).click();
     await expect(page.getByText(/AI uses left/)).toContainText('15');
@@ -118,35 +214,43 @@ test('reading the code: a failed read gives the AI uses back, and the meter show
     await expect(panel.getByRole('button', { name: /Try again/ })).toBeEnabled();
 });
 
-test('the page asks GitHub if the issue is still free, and nothing moves when the answer arrives', async ({ page, signIn }) =>
+test('the page asks GitHub if the issue is still free, and only a problem moves the page', async ({ page, signIn }) =>
 {
     let answer = { json: { result: 'claimed', claim: { at: new Date(Date.now() - 5 * 3600e3).toISOString(), stale: false }, checkedAt: new Date().toISOString() } };
     let release;
     let calls = 0;
     await signIn('student');
     await openSavedIssue(page);
-    const line = page.locator('.issue-check');
-    await expect(line).toContainText('Still open, and FirstPR found nobody else on it.');       // the real API
+    const line = page.locator('.gh-status');
+    await expect(line).toContainText('Not assigned');       // the real API
 
     await page.route('**/api/contributions/*/check', async (route) => { calls += 1; await new Promise((r) => { release = r; }); await route.fulfill(answer); });
-    const title = page.getByRole('heading', { name: 'What this issue asks' });
-    for (const text of ['Someone asked to work on this 5 h ago', 'closed on GitHub', "Couldn't check GitHub just now"])
+    const title = page.locator('.issue-head');
+    for (const text of ['Somebody asked 5 h ago', 'Closed', 'Unknown'])
     {
         await page.reload();
-        await expect(line).toContainText('Checking GitHub');
+        await expect(line).toContainText('Checking…');
         const before = (await title.boundingBox()).y;
         release();
         await expect(line).toContainText(text);
-        expect(Math.abs((await title.boundingBox()).y - before)).toBeLessThan(2);
-        answer = text.startsWith('Someone') ? { json: { result: 'closed', checkedAt: new Date().toISOString() } } : { status: 503, json: { message: 'GitHub rate limit reached' } };
+        // Only a problem may push the issue down: its notice comes first
+        if (text.startsWith('Somebody')) expect(Math.abs((await title.boundingBox()).y - before)).toBeLessThan(2);
+        else await expect(page.getByRole('alert')).toBeVisible();
+        answer = text.startsWith('Somebody') ? { json: { result: 'closed', checkedAt: new Date().toISOString() } } : { status: 503, json: { message: 'GitHub rate limit reached' } };
     }
+
+    // "Check again" asks once more
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(line).toContainText('Checking…');
+    release();
+    await expect(line).toContainText('Unknown');
 
     // Ordinary comments: nobody asked for the issue, but the reader must know they are there
     answer = { json: { result: 'clear', comments: { count: 2, lastAt: new Date(Date.now() - 3 * 3600e3).toISOString() }, checkedAt: new Date().toISOString() } };
     await page.reload();
-    await expect(line).toContainText('Checking GitHub');
+    await expect(line).toContainText('Checking…');
     release();
-    await expect(line).toContainText('This issue has 2 comments on GitHub, the last one 3 h ago. Read them before you start.');
+    await expect(line).toContainText(/2 comments\s*Last one 3 h ago/);
 
     // Back from another tab after more than a minute: it asks again. Sooner: it doesn't.
     const seen = calls;
@@ -167,7 +271,39 @@ test('the page asks GitHub if the issue is still free, and nothing moves when th
     // A server that doesn't have the check yet: no line and no error
     answer = { status: 404, json: { message: 'Not found' } };
     await page.reload();
-    await expect(line).toContainText('Checking GitHub');
+    await expect(line).toContainText('Checking…');
     release();
     await expect(line).toHaveCount(0);
+});
+
+test('the whole issue is on the page: every word, pictures, and nothing the author wrote can run', async ({ page, signIn, context }) =>
+{
+    const pictures = [];
+    await context.route('https://github.com/user-attachments/**', (route) => { pictures.push(route.request().url()); return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80"/>' }); });
+    await context.route('https://pictures.example.com/**', (route) => { pictures.push(route.request().url()); return route.abort(); });
+    await signIn('student');
+    await openSavedIssue(page);
+
+    const text = page.locator('.issue-body');
+    await expect(text.getByText('The last line of the issue.')).toBeVisible();
+    await expect(text.getByRole('listitem').first()).toHaveText('Open src/cart.js');
+    await expect(text.getByRole('cell', { name: '1 items' })).toBeVisible();
+    await expect(text.getByRole('link', { name: 'the guide' })).toHaveAttribute('href', 'https://github.com/acme/storefront/blob/HEAD/docs/guide.md');
+    await expect(text.getByText('Bad link')).toBeVisible();
+    await expect(text.getByRole('link', { name: 'Bad link' })).toHaveCount(0);
+    await text.getByRole('img', { name: 'The badge' }).scrollIntoViewIfNeeded();
+    await expect.poll(() => pictures).toEqual(['https://github.com/user-attachments/assets/badge']);      // and not the one from another site
+    await expect(text.getByRole('link', { name: 'Picture: Tracker' })).toBeVisible();
+    await expect(page).not.toHaveTitle(/broken/);
+
+    // It stays open during the work, until the reader closes it
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
+    await expect(text).toBeVisible();
+    await page.getByRole('button', { name: 'I commented' }).click();
+    await expect(page.getByRole('heading', { level: 2, name: 'Write the fix' })).toBeVisible();
+    await expect(text).toBeVisible();
+    await page.getByText('The issue', { exact: true }).click();
+    await expect(text).toBeHidden();
+    await page.getByRole('button', { name: 'Read the issue again' }).click();
+    await expect(text).toBeVisible();
 });
