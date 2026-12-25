@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleCheck, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { CircleCheck, LoaderCircle, MessageSquare, TriangleAlert } from 'lucide-react';
 import { apiCall } from '../api';
+import { timeAgo } from '../utils/timeAgo';
 import ClaimNote from './ClaimNote';
 
 const TAKEN = {
@@ -45,13 +46,17 @@ export default function IssueCheck({ contributionId })
         return () => { controller.abort(); document.removeEventListener('visibilitychange', comeBack); };
     }, [contributionId]);
 
-    if (hidden || (found?.result === 'mine' && !failed)) return null;
+    const count = found?.comments?.count ?? 0;      // other people's comments; an older server doesn't send them
+    const comments = `${count} ${count === 1 ? 'comment' : 'comments'}`;
+    const last = found?.comments?.lastAt ? `, the last one ${timeAgo(found.comments.lastAt)}` : '';
+    if (hidden || (found?.result === 'mine' && !count && !failed)) return null;
     return (
         <div className="issue-check" role="status">
             {failed ? <p>Couldn't check GitHub just now. Look at the issue on GitHub before you start.</p>
                 : !found ? <p><LoaderCircle size={14} className="spin" aria-hidden="true" /> Checking GitHub…</p>
                 : found.claim ? <ClaimNote claim={found.claim} />
-                : TAKEN[found.result] ? <p className="claim-note"><TriangleAlert size={14} aria-hidden="true" /> {TAKEN[found.result]}</p>
+                : TAKEN[found.result] ? <p className="claim-note"><TriangleAlert size={14} aria-hidden="true" /> {TAKEN[found.result]}{count > 0 && ` It has ${comments}.`}</p>
+                : count > 0 ? <p className="claim-note"><MessageSquare size={14} aria-hidden="true" /> This issue has {comments} on GitHub{last}. Read {count === 1 ? 'it' : 'them'} before you start.</p>
                 : <p><CircleCheck size={14} aria-hidden="true" /> Still open, and FirstPR found nobody else on it. Checked at {time(found.checkedAt)}.</p>}
         </div>
     );
