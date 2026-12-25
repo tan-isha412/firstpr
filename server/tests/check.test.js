@@ -69,6 +69,25 @@ test("my own comment, assignment and pull request don't warn me", async () =>
     }
 });
 
+test('it counts the comments of other people, also when nobody asked for the issue', async () =>
+{
+    const { user, check } = await saved();
+    const plain = ask('someone', 'This also happens on Firefox.', 3);
+    for (const [found, count, lastAt] of [
+        [issue(), 0, null],
+        [issue({ comments: [plain] }), 1, plain.createdAt],
+        [issue({ comments: [plain, ask(user.userName, 'Thanks', 1)] }), 1, plain.createdAt],
+        [issue({ comments: [ask(user.userName)] }), 0, null],
+        [issue({ comments: [null, plain] }), 1, plain.createdAt],
+        [issue({ assignees: ['other'], comments: [plain] }), 1, plain.createdAt],
+        [{ ...issue(), comments: { totalCount: 45, nodes: [plain] } }, 45, plain.createdAt],     // only the last 30 are read
+    ])
+    {
+        onGithub(found);
+        assert.deepEqual((await check().expect(200)).body.comments, { count, lastAt });
+    }
+});
+
 test('an issue that is gone from GitHub', async () =>
 {
     const { check } = await saved();
@@ -101,7 +120,7 @@ test('it sends no names or comment text, and changes nothing that is saved', asy
     const before = await Contribution.findById(id).lean();
     onGithub(issue({ comments: [ask('private-person', 'Can I work on this? My secret plan')] }));
     const res = await check().expect(200);
-    assert.deepEqual(Object.keys(res.body).sort(), ['checkedAt', 'claim', 'result']);
+    assert.deepEqual(Object.keys(res.body).sort(), ['checkedAt', 'claim', 'comments', 'result']);
     assert.doesNotMatch(res.text, /private-person|secret plan/);
     assert.deepEqual(await Contribution.findById(id).lean(), before);
 });

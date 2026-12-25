@@ -423,11 +423,12 @@ const CHECK_GQL = `query($owner: String!, $name: String!, $number: Int!) {
     state
     assignees(first: 10) { nodes { login } }
     closedByPullRequestsReferences(first: 20, includeClosedPrs: true) { nodes { state author { login } } }
-    comments(last: 30) { nodes { body createdAt authorAssociation author { login } } }
+    comments(last: 30) { totalCount nodes { body createdAt authorAssociation author { login } } }
   } }
 }`;
 // result: missing | mine | closed | pull_request | assigned | claimed | clear. The most important one wins.
 // 'mine': this person's own pull request or assignment. Never who else, or what they wrote.
+// comments: how many other comments there are and when the last one came, so the page can say "read them first".
 async function checkIssue({ repo, number, username })
 {
   if (!process.env.GITHUB_API_TOKEN) throw httpError(503, 'Checking an issue needs GITHUB_API_TOKEN');
@@ -444,13 +445,16 @@ async function checkIssue({ repo, number, username })
     throw httpError(502, 'GitHub API error');
   const isMe = (person) => person?.login?.toLowerCase() === username.toLowerCase();
   const linked = prs.nodes.filter(Boolean);
-  if (linked.some((pr) => pr.state !== 'CLOSED' && isMe(pr.author))) return { result: 'mine' };
-  if (issue.state === 'CLOSED') return { result: 'closed' };
-  if (linked.some((pr) => pr.state === 'OPEN')) return { result: 'pull_request' };
-  if (assignees.nodes.some(isMe)) return { result: 'mine' };
-  if (assignees.nodes.length) return { result: 'assigned' };
-  const claim = findClaim(comments.nodes.filter((c) => !isMe(c?.author)));
-  return claim ? { result: 'claimed', claim } : { result: 'clear' };
+  const read = comments.nodes.filter(Boolean);
+  const others = read.filter((c) => !isMe(c.author));
+  const about = { comments: { count: (comments.totalCount ?? read.length) - (read.length - others.length), lastAt: others.at(-1)?.createdAt ?? null } };
+  if (linked.some((pr) => pr.state !== 'CLOSED' && isMe(pr.author))) return { result: 'mine', ...about };
+  if (issue.state === 'CLOSED') return { result: 'closed', ...about };
+  if (linked.some((pr) => pr.state === 'OPEN')) return { result: 'pull_request', ...about };
+  if (assignees.nodes.some(isMe)) return { result: 'mine', ...about };
+  if (assignees.nodes.length) return { result: 'assigned', ...about };
+  const claim = findClaim(others);
+  return claim ? { result: 'claimed', claim, ...about } : { result: 'clear', ...about };
 }
 
 async function findLinkedPR({ repo, number, username })

@@ -141,6 +141,13 @@ test('the page asks GitHub if the issue is still free, and nothing moves when th
         answer = text.startsWith('Someone') ? { json: { result: 'closed', checkedAt: new Date().toISOString() } } : { status: 503, json: { message: 'GitHub rate limit reached' } };
     }
 
+    // Ordinary comments: nobody asked for the issue, but the reader must know they are there
+    answer = { json: { result: 'clear', comments: { count: 2, lastAt: new Date(Date.now() - 3 * 3600e3).toISOString() }, checkedAt: new Date().toISOString() } };
+    await page.reload();
+    await expect(line).toContainText('Checking GitHub');
+    release();
+    await expect(line).toContainText('This issue has 2 comments on GitHub, the last one 3 h ago. Read them before you start.');
+
     // Back from another tab after more than a minute: it asks again. Sooner: it doesn't.
     const seen = calls;
     const comeBack = (minutes) => page.evaluate((m) =>
