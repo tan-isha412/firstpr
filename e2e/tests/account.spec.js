@@ -6,7 +6,7 @@ test('logging out signs you out, and the next sign-in lets you pick a GitHub acc
 {
     await signIn('student');
     await page.goto('/my');
-    await expect(page.getByRole('heading', { name: 'Your data' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your trail starts with one issue' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Delete my account' })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Log out' }).click();

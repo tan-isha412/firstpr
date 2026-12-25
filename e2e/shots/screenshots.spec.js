@@ -50,11 +50,11 @@ test('hints and chat, dark', async ({ page, request }) =>
     await page.screenshot({ path: path.join(OUT, 'hints-chat-dark.png') });
 });
 
-test('my issues board', async ({ page, request }) =>
+test('my issues', async ({ page, request }) =>
 {
     await demo(page, request);
     await page.goto('/my');
-    await expect(page.locator('.task-card')).toHaveCount(5);
+    await expect(page.locator('.next-issue, .my-rows > li, .my-merged > li')).toHaveCount(5);
     await settle(page);
     await page.screenshot({ path: path.join(OUT, 'board.png') });
 });
