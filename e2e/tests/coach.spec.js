@@ -4,8 +4,7 @@ async function openSavedIssue(page)
 {
     await page.goto('/');
     const row = page.locator('.issue-row').filter({ hasText: 'Cart badge says' });
-    await row.getByRole('button', { name: 'Save' }).click();
-    await row.getByRole('link', { name: 'Get started' }).click();   // straight to the issue's page
+    await row.getByRole('button', { name: /^Save and read/ }).click();   // straight to the issue's page
     await expect(page).toHaveURL(/\/my\/[0-9a-f]{24}$/);
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Cart badge says');
 }

@@ -51,8 +51,8 @@ test('signed in: each repo shows if its maintainers are active, and quiet repos 
 {
     await signIn('student');
     await page.goto('/');
-    await expect(page.locator('.project').filter({ hasText: 'Cart badge says' }).getByText('Maintainers active')).toBeVisible();
-    await expect(page.locator('.project').filter({ hasText: 'Typo in the contributing guide' }).getByText('Quiet repo')).toBeVisible();
+    await expect(page.locator('.project').filter({ hasText: 'Cart badge says' }).getByText('Maintainers: Active')).toBeVisible();
+    await expect(page.locator('.project').filter({ hasText: 'Typo in the contributing guide' }).getByText('Maintainers: Quiet')).toBeVisible();
 
     await page.getByLabel('Hide quiet repos').check();
     await expect(page.getByText('Typo in the contributing guide')).toHaveCount(0);  // no merge in 300 days
@@ -85,6 +85,21 @@ test('signed in: a project with many issues shows two, says how many there are, 
 
     await page.getByLabel('Hide issues someone asked for').check();
     await expect(big).toContainText('2 of 14 issues shown');                     // counts only what matches the filters
+});
+
+test('signed in, on a phone: the filters are behind one button that says how many are on', async ({ page, signIn }) =>
+{
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn('student');
+    await page.goto('/');
+    const filters = page.getByRole('button', { name: /^Filters/ });
+    await expect(page.getByLabel('Hide quiet repos')).toBeHidden();
+    await filters.click();
+    await page.getByLabel('Hide quiet repos').check();
+    await expect(page.getByText('Typo in the contributing guide')).toHaveCount(0);
+    await filters.click();
+    await expect(filters).toHaveText(/1 on/);
+    await expect(page.getByLabel('Hide quiet repos')).toBeHidden();
 });
 
 test('signed out: the first screen leads to the issues and to every step', async ({ page }) =>
