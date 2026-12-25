@@ -38,6 +38,7 @@ const ALL = Object.values(FEED).flat();
 const STARS = { 'acme/storefront': 1240, 'docs-co/handbook': 45, 'pyfolk/clihelper': 310, 'someone/tiny-test-repo': 2, 'big-co/toolbox': 5200, 'small-co/parser': 60 };
 // Comments that make FirstPR flag an issue as asked for: #91 fresh, #12 three weeks old
 const CLAIMS = { 'acme/storefront#91': 1, 'docs-co/handbook#12': 21, 'big-co/toolbox#300': 1 };
+const claimComment = (days) => ({ body: 'Hi, can I work on this?', createdAt: new Date(Date.now() - days * 86400e3).toISOString(), authorAssociation: 'NONE', author: { login: 'eager-dev' } });
 // Days since each repo last merged a pull request: storefront is active, handbook is quiet
 const LAST_MERGE = { 'acme/storefront': 2, 'docs-co/handbook': 300, 'pyfolk/clihelper': 50, 'someone/tiny-test-repo': 2, 'big-co/toolbox': 1, 'small-co/parser': 3 };
 const issueId = (repo, number) => 900000 + ALL.findIndex(([r, n]) => r === repo && n === number);
@@ -48,11 +49,16 @@ globalThis.fetch = async (input, init) =>
     if (url.hostname === 'api.github.com' && url.pathname === '/graphql')
     {
         const { variables } = JSON.parse(init?.body ?? '{}');
+        if (variables.number)                                        // the Coach page's issue check
+        {
+            const days = CLAIMS[`${variables.owner}/${variables.name}#${variables.number}`];
+            return json({ data: { repository: { issue: { state: 'OPEN', assignees: { nodes: [] }, closedByPullRequestsReferences: { nodes: [] }, comments: { nodes: days ? [claimComment(days)] : [] } } } } });
+        }
         const language = (variables.q.match(/language:(\w+)/) || [])[1];
         const nodes = (FEED[language] ?? []).map(([repo, number, title, labels, comments], i) =>
         {
             const days = CLAIMS[`${repo}#${number}`];
-            const nodesC = days ? [{ body: 'Hi, can I work on this?', createdAt: new Date(Date.now() - days * 86400e3).toISOString(), authorAssociation: 'NONE', author: { login: 'eager-dev' } }] : [];
+            const nodesC = days ? [claimComment(days)] : [];
             return { databaseId: issueId(repo, number), number, title, url: `https://github.com/${repo}/issues/${number}`,
                 updatedAt: new Date(Date.now() - (i + 1) * 3 * 3600e3).toISOString(), labels: { nodes: labels.map((name) => ({ name })) },
                 repository: { nameWithOwner: repo, stargazerCount: STARS[repo], pullRequests: { nodes: [{ mergedAt: new Date(Date.now() - LAST_MERGE[repo] * 86400e3).toISOString(), authorAssociation: 'CONTRIBUTOR' }] } }, comments: { totalCount: comments, nodes: nodesC } };
