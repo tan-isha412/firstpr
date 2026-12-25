@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { LogOut } from 'lucide-react';
+import { LogOut, Settings } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { lastFeedSearch } from '../utils/feedSearch';
 import { signedInBefore } from '../utils/signIn';
@@ -50,8 +50,12 @@ export default function Navbar()
                     {!loading && user && (
                         <>
                             {ready && ai && <AiMeter ai={ai} />}
-                            {user.avatarUrl && <img className="avatar" src={user.avatarUrl} alt="" width="28" height="28" />}
-                            <span className="user-name">{user.userName}</span>
+                            {ready && (
+                                <Link className="user-link" to="/settings" title="Settings" aria-label={`Settings for ${user.userName}`}>
+                                    {user.avatarUrl ? <img className="avatar" src={user.avatarUrl} alt="" width="28" height="28" /> : <Settings size={16} aria-hidden="true" />}
+                                    <span className="user-name">{user.userName}</span>
+                                </Link>
+                            )}
                             <button className="btn btn-ghost btn-icon" onClick={leave} title="Log out" aria-label="Log out">
                                 <LogOut size={16} />
                             </button>
