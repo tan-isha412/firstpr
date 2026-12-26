@@ -9,8 +9,10 @@ export function stepOf(data, pr, ignored, ticks)
 {
     if (data.status === 'merged') return 'merged';
     if (pr || (data.status === 'pr_opened' && !ignored)) return 'review';
-    if (!data.issue.explanation && !ticks.understood && !ticks.comment && data.status === 'saved') return 'new';
-    if (!ticks.comment) return 'tell';
+    // Another reader's explanation comes with the issue, so it doesn't mean that this reader understood it
+    if (data.status === 'saved' && !ticks.understood && ticks.comment === undefined) return 'new';
+    // On another device there are no ticks: "working" on the server means they commented
+    if (!(ticks.comment ?? data.status === 'working')) return 'tell';
     return ticks.ready ? 'ready' : 'write';
 }
 

@@ -14,7 +14,7 @@ function AiMeter({ ai })
     return (
         <span className="ai-meter" data-low={low} title={`${left} of ${ai.limit} AI uses left today. Resets at midnight IST.`}>
             <span className="ai-meter-bar" aria-hidden="true"><span style={{ width: `${Math.min(1, left / ai.limit) * 100}%` }} /></span>
-            <span><strong>{left}</strong> AI<span className="long"> uses</span> left{low && <span className="long">, resets at midnight IST</span>}</span>
+            <span><strong>{left}</strong> AI<span className="long"> uses</span><span className="left"> left</span>{low && <span className="long">, resets at midnight IST</span>}</span>
         </span>
     );
 }

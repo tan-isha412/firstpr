@@ -108,7 +108,7 @@ export default function CoachPanel({ id, data, step, code, left, explain, hint, 
                 </div>
             ))}
             {explain.error && <p className="coach-err" role="alert">{explain.error}</p>}
-            {!inReview && e && (
+            {!inReview && step !== 'new' && e && (
                 <section aria-labelledby="hints-title">
                     <h3 id="hints-title">Stuck?</h3>
                     {shown}
@@ -121,7 +121,7 @@ export default function CoachPanel({ id, data, step, code, left, explain, hint, 
                     {hint.error && <p className="coach-err" role="alert">{hint.error}</p>}
                 </section>
             )}
-            {(step !== 'new' || chat.length > 0) && <IssueChat key="chat" contributionId={id} initial={chat} grounded={code.status === 'ready'} inReview={inReview} noUses={noUses} />}
+            {(step !== 'new' || e || chat.length > 0) && <IssueChat key="chat" contributionId={id} initial={chat} grounded={code.status === 'ready'} inReview={inReview} noUses={noUses} />}
             {!inReview && <ReadCode code={code} left={left} />}
             {inReview && e && (
                 <details>

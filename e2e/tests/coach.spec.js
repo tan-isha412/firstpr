@@ -21,8 +21,11 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
     await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();
     await expect(page.locator('.coach .difficulty')).toContainText('easy');
     await expect(meter(page)).toHaveText('19');
+    await expect(page.getByRole('heading', { name: 'Your AI coach' })).toBeFocused();
 
-    // First hint
+    // First hint: it comes with the fix, not before the reader understands the issue
+    await expect(page.getByRole('button', { name: /Give me a hint/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
     await page.getByRole('button', { name: /Give me a hint/ }).click();
     await expect(page.getByText('What happens when the count is exactly one?')).toBeVisible();
     await expect(page.getByRole('button', { name: /Next hint/ })).toBeVisible();
@@ -77,6 +80,7 @@ test('one task at a time: comment, fix, pull request, review, and back again', a
     await page.getByRole('button', { name: 'My fix is ready' }).click();
 
     await expect(title('Open your pull request')).toBeFocused();
+    await expect(page.getByText('compare across forks')).toBeVisible();
     await page.getByRole('checkbox', { name: /The tests pass/ }).check();
     const [compare] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Copy description and open GitHub' }).click()]);
     expect(compare.url()).toContain('/acme/storefront/compare');
@@ -123,7 +127,12 @@ test('on a phone the coach is a sheet over the page', async ({ page, signIn }) =
     await openSavedIssue(page);
     await page.getByRole('button', { name: /Explain this issue/ }).click();
     const coach = page.getByRole('dialog', { name: 'Your AI coach' });
-    await expect(coach).toContainText('The cart badge shows "1 items"');          // it opens by itself with the answer
+    await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();      // on the page, above the issue
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
+    await expect(page.getByRole('heading', { name: 'Tell the maintainer you want it' })).toBeFocused();
+    await expect(coach).toBeHidden();                  // the sheet opens only when they ask for it
+    await page.getByRole('button', { name: /Ask your coach/ }).click();
+    await expect(coach).toContainText('The cart badge shows "1 items"');
     await expect(coach.getByRole('button', { name: 'Close the coach' })).toBeFocused();
     await expect(page.locator('.navbar')).toHaveAttribute('inert', '');
     await page.keyboard.press('Escape');
@@ -140,6 +149,37 @@ test('on a phone the coach is a sheet over the page', async ({ page, signIn }) =
     await page.getByRole('button', { name: 'I commented' }).click();
     await page.getByRole('button', { name: /Ask your coach/ }).click();
     await expect(coach.locator('.chat-log')).toContainText('add one for a single product.');
+});
+
+test("another reader's explanation doesn't skip Understand, and another device knows that they commented", async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await openSavedIssue(page);
+    await page.getByRole('button', { name: /Explain this issue/ }).click();
+    await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();
+
+    // The issue and its explanation are shared by everyone who saves it
+    await page.context().clearCookies();
+    await signIn('newbie');
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Show me issues' }).click();
+    await expect(page.getByRole('heading', { name: /Good first issues in/ })).toBeVisible();
+    await openSavedIssue(page);
+    const here = page.getByRole('list', { name: 'Your route' }).locator('[aria-current=step]');
+    await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();
+    await expect(here).toContainText('Understand');
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
+    const [saved] = await Promise.all([page.waitForResponse((r) => r.request().method() === 'PATCH'), page.getByRole('button', { name: 'I commented' }).click()]);
+    expect(saved.ok()).toBe(true);
+
+    // Another device has nothing in its storage
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    const title = (name) => page.getByRole('heading', { level: 2, name });
+    await expect(title('Write the fix')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'My fix is ready' })).toBeVisible();
+    await page.getByRole('button', { name: 'Open again: Tell the maintainer you want it' }).click();
+    await expect(page.getByRole('button', { name: 'I commented' })).toBeVisible();
 });
 
 test('no AI uses left: the page says so, and the work can go on', async ({ page, signIn }) =>
