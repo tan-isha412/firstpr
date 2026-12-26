@@ -603,10 +603,8 @@ html:has(.landing) { scroll-behavior: smooth; }               /* the links on th
 .help-levels label:has(:checked) { background: var(--sunken); }
 .prefs-actions { display: flex; align-items: center; gap: var(--s3) var(--s4); flex-wrap: wrap; }
 
-/* ---------- welcome / 404 ---------- */
+/* ---------- 404 ---------- */
 .narrow { max-width: 560px; margin: var(--s7) auto 0; }
-.welcome-head { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s3); }
-.welcome-lede { color: var(--ink-2); font-size: 1.0625rem; margin-bottom: var(--s6); }
 .not-found { text-align: left; }
 .not-found .code { font-family: var(--font-code); color: var(--marker-ink); font-weight: 600; margin-bottom: var(--s3); }
 .not-found p { margin: var(--s3) 0 var(--s6); color: var(--ink-2); max-width: 40ch; }
@@ -1078,3 +1076,15 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   .caret { animation: none; }
 }
+/* ---------- welcome ---------- */
+.welcome-lede { max-width: 60ch; margin-top: var(--s2); color: var(--sky-ink-2); }
+.welcome-page .coach-route { margin-bottom: 70px; }
+@media (min-width: 901px) {
+  .welcome-page .prefs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 56px; }
+  .welcome-page .prefs-actions { grid-column: 1 / -1; padding-top: 22px; border-top: 1px solid var(--line); }
+}
+@media (max-width: 900px) {
+  .welcome-page .coach-route { height: 88px; margin: 22px 0 44px; }
+  .welcome-page .coach-route .label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 0.75rem; }
+}
+@media (max-width: 520px) { .welcome-page .prefs-actions .btn { width: 100%; } }
