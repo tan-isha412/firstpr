@@ -29,6 +29,7 @@ test('coach page', async ({ page, request }) =>
 {
     const id = await demo(page, request);
     await page.goto(`/my/${id}`);
+    await page.getByRole('button', { name: 'I commented' }).click();
     await expect(page.getByText('src/components/SearchBox.jsx')).toBeVisible();
     await settle(page);
     await page.screenshot({ path: path.join(OUT, 'coach.png') });
@@ -42,8 +43,8 @@ test('hints and chat, dark', async ({ page, request }) =>
     await expect(page.getByText('How do I run only the search tests?')).toBeVisible();
     await page.evaluate(() =>
     {
-        document.getElementById('hints-title').scrollIntoView({ block: 'start' });
-        window.scrollBy(0, -84);                     // room for the sticky navbar
+        window.scrollTo(0, 330);
+        document.querySelector('.coach').scrollTop = 330;      // the panel has its own scroll
     });
     await settle(page);
     await page.screenshot({ path: path.join(OUT, 'hints-chat-dark.png') });
