@@ -76,24 +76,31 @@ function fakeVector(text)
 const gemini = {
     calls: { generate: 0, embed: 0, stream: 0 },
     explanation: {
-        summary: 'The search box ignores capital letters in a way users do not expect.',
+        hardWords: [{ word: 'Query', meaning: 'the words that somebody types in the search box' }],
+        whatHappens: 'The search box ignores capital letters. Users do not expect that.',
+        whatIsWanted: 'Search must see the difference between big and small letters.',
+        parts: [],
         difficulty: 'easy',
         difficultyReason: 'One small change in one place.',
-        skillsNeeded: ['JavaScript'],
+        skills: [{ name: 'JavaScript', meaning: 'the language of this project' }],
         firstSteps: ['Read the issue thread.', 'Run the tests with npm test.', 'Look at src/search.js to see how the query is compared.'],
         mentionedFiles: [],
         questionsToAskMaintainer: ['Should the search keep accents?'],
         warnings: [],
         filesToLookAt: [{ path: 'src/search.js', reason: 'The query is compared here.' }, { path: 'src/invented.js', reason: 'Made up.' }],
     },
-    hint: { hint: 'Look at where the query and the titles are compared.', encouragement: 'You will learn how search works.' },
+    hint: { hint: 'Look at where the query and the titles are compared.', steps: [], encouragement: 'You will learn how search works.' },
     chatPieces: ['Start by reading ', '`src/search.js`', ', where the query is compared.'],
+    answers: [],                          // answers to give first, one for each call: an object, or an Error to throw
+    requests: [],                         // what each generateContent call sent
     failNext: null,                       // an Error to throw on the next call of any kind
     reset()
     {
         this.calls = { generate: 0, embed: 0, stream: 0 };
         this.chatPieces = ['Start by reading ', '`src/search.js`', ', where the query is compared.'];
         this.failNext = null;
+        this.answers = [];
+        this.requests = [];
     },
 };
 function takeFailure()
@@ -103,12 +110,15 @@ function takeFailure()
     if (err) throw err;
 }
 const models = llm.getClient().models;
-models.generateContent = async ({ config }) =>
+models.generateContent = async ({ config, contents }) =>
 {
     gemini.calls.generate += 1;
+    gemini.requests.push(contents);
     takeFailure();
+    const next = gemini.answers.shift();
+    if (next instanceof Error) throw next;
     const isHint = config.systemInstruction.includes('hint ladder');
-    return { text: JSON.stringify(isHint ? gemini.hint : gemini.explanation), usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 50 } };
+    return { text: JSON.stringify(next ?? (isHint ? gemini.hint : gemini.explanation)), usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 50 } };
 };
 models.embedContent = async ({ contents }) =>
 {

@@ -8,6 +8,7 @@ const { geminiDay } = require('./pauseService');
 // bill coming before turning billing on. Prices: USD per 1M tokens, thinking billed as output.
 const PRICES = {
     'gemini-3.1-flash-lite': { input: 0.25, output: 1.5 },
+    'gemini-3.5-flash-lite': { input: 0.3, output: 2.5 },
 };
 const usdToInr = () => Number(process.env.USD_INR) || 85;
 

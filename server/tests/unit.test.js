@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { chunkFile } = require('../utils/chunker');
 const { checkCitations, findUnverifiedPaths } = require('../utils/citations');
+const { findProblems, unknownCommands, dropUnknownCommands } = require('../utils/plainLanguage');
 const { buildChatContents } = require('../prompts/chat');
 const { schemas } = require('../middleware/validate');
 const { makeBatches } = require('../services/embeddingService');
@@ -42,6 +43,27 @@ test('chat: README and CONTRIBUTING are never reported, even when no code was re
 {
     const answer = 'Read `README.md`, then `.github/CONTRIBUTING.md` and `docs/Readme.rst`. Then open `src/app.js`.';
     assert.deepEqual(findUnverifiedPaths(answer, new Set(), ''), ['src/app.js']);
+});
+
+test('plain language: a good answer passes; long sentences, formal words and invented commands do not', () =>
+{
+    const words = (n) => `${Array(n).fill('word').join(' ')}.`;
+    assert.equal(findProblems({ hint: `${words(15)} ${words(16)}`, steps: [] }, '').note, null);      // one sentence a little too long is fine
+    assert.match(findProblems({ hint: words(19) }, '').note, /too long:\n- word/);
+    assert.match(findProblems({ whatHappens: `${words(16)} ${words(16)} ${words(16)}` }, '').note, /too long/);
+    assert.match(findProblems({ firstSteps: ['Utilize it.', 'Verify it.', 'Examine it.', 'Modify it.'] }, '').note, /too formal: utilize, verify, examine, modify/);
+    assert.equal(findProblems({ hint: 'Look at `verify`, `implement`, `ensure` and `modify`.' }, '').note, null);      // names from the code
+    assert.match(findProblems({ hint: 'Run `pnpm dev`.' }, 'Run pnpm test.').note, /not shown these commands: pnpm dev/);
+});
+
+test('plain language: a command must be in what the AI was shown', () =>
+{
+    const shown = 'Run `npm test`.\n"scripts": { "lint": "eslint ." }\nUse cargo   test --locked and ./gradlew build.';
+    assert.deepEqual(unknownCommands('`npm test`, `npm run test`, `npm run lint`, `cargo test --locked`, `./gradlew build`', shown), []);
+    assert.deepEqual(unknownCommands('`git checkout -b fix`, `node`, `src/make.js` and `goToPage`', ''), []);      // git, a tool's name, not commands
+    assert.deepEqual(unknownCommands('`npm start`, `pytest`, `npm start`', shown), ['npm start', 'pytest']);
+    assert.deepEqual(dropUnknownCommands(['Read the issue.', 'Run `npm start`.'], shown), ['Read the issue.']);
+    assert.deepEqual(dropUnknownCommands(['Run `npm start`.'], shown), ['Run the command from the project guide.']);
 });
 
 test('chat prompt: history is trimmed, starts with the user, and carries the code', () =>

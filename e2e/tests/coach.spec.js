@@ -19,9 +19,11 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
     // Explain
     await page.getByRole('button', { name: /Explain this issue/ }).click();
     await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();
-    await expect(page.locator('.coach .difficulty')).toContainText('easy');
+    const card = page.getByRole('region', { name: 'Your AI coach explains it' });
+    for (const name of ['What happens now', 'What the author wants', 'Why it is easy', 'Words in this issue', 'You need to know']) await expect(card.getByRole('heading', { name })).toBeVisible();
+    await expect(card.getByRole('listitem')).toHaveCount(4);
     await expect(meter(page)).toHaveText('19');
-    await expect(page.getByRole('heading', { name: 'Your AI coach' })).toBeFocused();
+    await expect(card.getByRole('heading', { level: 2 })).toBeFocused();
 
     // First hint: it comes with the fix, not before the reader understands the issue
     await expect(page.getByRole('button', { name: /Give me a hint/ })).toHaveCount(0);
@@ -40,11 +42,44 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
     await expect(page.locator('.chat-log')).toContainText('add one for a single product.');
     await expect(meter(page)).toHaveText('17');
 
+    // An answer with steps is a real list
+    await expect(page.locator('.chat-log ol > li')).toHaveCount(2);
+    await expect(page.locator('.chat-log strong')).toHaveText('add one for a single product.');
+
     // Everything is still there after a reload
     await page.reload();
+    await expect(page.getByText('The cart badge shows "1 items"')).toBeHidden();       // closed, now that they understand it
+    await page.getByText('What this issue asks').click();
     await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();
     await expect(page.getByText('What happens when the count is exactly one?')).toBeVisible();
     await expect(page.locator('.chat-log')).toContainText('add one for a single product.');
+
+    // The third hint is a plan with steps. It comes first, and the hints before it are closed.
+    await page.getByRole('button', { name: /Next hint/ }).click();
+    await expect(page.locator('.old-hint')).toHaveCount(1);
+    await page.getByRole('button', { name: /Next hint/ }).click();
+    await expect(page.locator('.hint ol > li')).toHaveCount(3);
+    await expect(page.locator('.old-hint')).toHaveCount(2);
+    await expect(page.getByText('That is every hint.')).toBeVisible();
+});
+
+test('an explanation from before the short parts still reads well', async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await openSavedIssue(page);
+    const old = { summary: 'The badge has the wrong word. Choose it from the count.', difficulty: 'medium', difficultyReason: 'Two parts work together.', skillsNeeded: ['JavaScript', 'React'], firstSteps: ['Run the tests.'], mentionedFiles: [], questionsToAskMaintainer: [], warnings: [], filesToLookAt: [] };
+    await page.route('**/api/contributions/*', async (route) =>
+    {
+        const response = await route.fetch();
+        const body = await response.json();
+        return route.fulfill({ response, json: { ...body, issue: { ...body.issue, explanation: old }, hintLevel: 1, hints: [{ level: 1, text: 'Do this: 1. Read it. 2. Run it.' }] } });
+    });
+    await page.reload();
+    const card = page.getByRole('region', { name: 'Your AI coach explains it' });
+    await expect(card).toContainText('The badge has the wrong word.');
+    await expect(card.getByRole('heading', { name: 'Why it is medium' })).toBeVisible();
+    await expect(card).toContainText('JavaScript, React');
+    await expect(card.getByRole('heading', { name: 'Words in this issue' })).toHaveCount(0);
 });
 
 test('one task at a time: comment, fix, pull request, review, and back again', async ({ page, signIn, context }) =>
