@@ -29,7 +29,6 @@ test('coach page', async ({ page, request }) =>
 {
     const id = await demo(page, request);
     await page.goto(`/my/${id}`);
-    await page.getByRole('button', { name: 'I commented' }).click();
     await expect(page.getByText('src/components/SearchBox.jsx')).toBeVisible();
     await settle(page);
     await page.screenshot({ path: path.join(OUT, 'coach.png') });
