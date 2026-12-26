@@ -6,17 +6,22 @@ const {HINT_SYSTEM_PROMPT, buildHintPrompt}=require('../prompts/hint');
 const { CHAT_SYSTEM_PROMPT } = require('../prompts/chat');
 const httpError = require('../utils/httpError');
 const { recordUsage } = require('./usageService');
+const { findProblems, dropUnknownCommands } = require('../utils/plainLanguage');
 const LLM_TIMEOUT_MS=20000;
 const RETRYABLE_STATUSES = [429, 500, 503, 504];
 const QUOTA_WAIT_MAX_MS = 65000;      // background work waits up to this long when Gemini asks; longer = a daily limit
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// 1. The shape we expect back (same 9 fields the system prompt describes).
+// 1. The shape we expect back (the same fields the system prompt describes). hardWords comes first, so the AI
+//    finds the simple meanings before it writes the rest.
 const IssueExplanationSchema = z.object({
-  summary: z.string(),
+  hardWords: z.array(z.object({ word: z.string(), meaning: z.string() })),
+  whatHappens: z.string(),
+  whatIsWanted: z.string(),
+  parts: z.array(z.string()),
   difficulty: z.enum(['easy', 'medium', 'hard']),
   difficultyReason: z.string(),
-  skillsNeeded: z.array(z.string()),
+  skills: z.array(z.object({ name: z.string(), meaning: z.string() })),
   firstSteps: z.array(z.string()),
   mentionedFiles: z.array(z.string()),
   questionsToAskMaintainer: z.array(z.string()),
@@ -25,6 +30,7 @@ const IssueExplanationSchema = z.object({
 });
 const HintSchema = z.object({
   hint: z.string(),
+  steps: z.array(z.string()),       // only rung 3
   encouragement: z.string(),
 });
 const { $schema: _unusedHintSchema, ...hintJsonSchema}=z.toJSONSchema(HintSchema);
@@ -42,69 +48,79 @@ function getClient() {
   return ai;
 }
 
+// Asks Gemini for JSON, and returns it only if it has the right shape: never trust LLM output, even with a schema.
+async function askForJson(kind, request, Schema, options)
+{
+  const response = await callGemini(kind, request, options);
+  // response.text can be empty (e.g. the response was blocked).
+  if (!response.text) throw httpError(502, 'The AI returned an empty response');
+  let data;
+  try { data = JSON.parse(response.text); }
+  catch { throw httpError(502, 'The AI returned invalid JSON'); }
+  const result = Schema.safeParse(data);
+  if (!result.success) throw httpError(502, 'The AI response was missing or had invalid fields');
+  return result.data;
+}
+
+// Like askForJson, but an answer with hard language or invented commands goes back to Gemini once.
+// The second try is a bonus: if it fails or isn't better, the student gets the first answer.
+async function askInPlainLanguage(kind, request, Schema, sources)
+{
+  const first = await askForJson(kind, request, Schema);
+  const { note, score } = findProblems(first, sources);
+  if (!note) return first;
+  try
+  {
+    const contents = [
+      { role: 'user', parts: [{ text: request.contents }] },
+      { role: 'model', parts: [{ text: JSON.stringify(first) }] },
+      { role: 'user', parts: [{ text: note }] },
+    ];
+    const second = await askForJson(kind, { ...request, contents }, Schema, { attempts: 1 });
+    return findProblems(second, sources).score <= score ? second : first;
+  }
+  catch (err)
+  {
+    console.warn(`${kind}: the second try failed, keeping the first answer:`, err.message);
+    return first;
+  }
+}
+
 // 3. Takes the clean issue object from githubService.fetchIssue()
 //    and returns a validated explanation object. No req/res here: services
 //    return data or throw errors; the controller sends the response.
 async function explainIssue(issue,context=null) 
 {
-  const response = await callGemini('explain', {
-    model: process.env.GEMINI_MODEL,
-    contents: buildUserPrompt(issue,context), // the data (changes every request)
+  const prompt = buildUserPrompt(issue,context);
+  const e = await askInPlainLanguage('explain', {
+    contents: prompt, // the data (changes every request)
     config: {
       systemInstruction: SYSTEM_PROMPT, // the rules (same every request)
       responseMimeType: 'application/json',
       responseJsonSchema, // forces this exact shape
     },
-  });
-
-  // 4. response.text can be empty (e.g. the response was blocked).
-  if (!response.text) {
-    throw httpError(502, 'The AI returned an empty response');
-  }
-
-  // 5. Parse the JSON text into an object.
-  let data;
-  try {
-    data = JSON.parse(response.text);
-  } catch {
-    throw httpError(502, 'The AI returned invalid JSON');
-  }
-
-  // 6. Validate: never trust LLM output, even with a schema.
-  const result = IssueExplanationSchema.safeParse(data);
-  if (!result.success) {
-    throw httpError(502, 'The AI response was missing or had invalid fields');
-  }
-
-  return result.data;
+  }, IssueExplanationSchema, prompt);
+  return {
+    ...e,
+    firstSteps: dropUnknownCommands(e.firstSteps, prompt),
+    // The fields from before prompt version 3. The hint and chat prompts read them, and so does an old page.
+    summary: [e.whatHappens, e.whatIsWanted, ...e.parts].join(' '),
+    skillsNeeded: e.skills.map((s) => s.name),
+  };
 }
 async function askForHint(contents) {
-    const response=await callGemini('hint', {
-      model:process.env.GEMINI_MODEL,
+    const r = await askInPlainLanguage('hint', {
       contents,
       config:{
         systemInstruction:HINT_SYSTEM_PROMPT,
         responseMimeType:'application/json',
         responseJsonSchema:hintJsonSchema,
-        maxOutputTokens:800
+        maxOutputTokens:1200
       },
-    });
-    if (!response.text) {
-      throw httpError(502, 'The AI returned an empty response');
-    }
-    // 5. Parse the JSON text into an object.
-    let data;
-    try {
-      data = JSON.parse(response.text);
-    } catch {
-      throw httpError(502, 'The AI returned invalid JSON');
-    }
-    // 6. Validate: never trust LLM output, even with a schema.
-    const result = HintSchema.safeParse(data);
-    if (!result.success) {
-      throw httpError(502, 'The AI response was missing or had invalid fields');
-    }
-    return result.data;
+    }, HintSchema, contents);
+    // One text, as the database keeps it: the steps are a numbered list, one on each line
+    const steps = r.steps.length ? dropUnknownCommands(r.steps, contents) : [];
+    return { hint: [r.hint, steps.map((s, i) => `${i + 1}. ${s}`).join('\n')].filter(Boolean).join('\n\n'), encouragement: r.encouragement };
 }
 const containsCode = (text) => text.includes('```');
 async function generateHint({ issue, level, previousHints, skillLevel })
@@ -130,11 +146,13 @@ function retryDelayMs(error)
 // Runs any Gemini call with a timeout, up to 3 attempts, and friendly errors.
 // makeCall receives an abort signal and must return the SDK's promise.
 // Used for text generation (callGemini) and for embeddings (embeddingService).
+// options.attempts: fewer attempts, for a call that we can do without.
 // options.waitForQuota: on a 429, wait as long as Gemini asks (up to ~65 s) instead of 1-2 s.
 //   Only for background work (repo indexing): a user's request can't wait a whole minute.
 async function withRetry(makeCall, options = {})
 {
-  for(let attempts=1;attempts<=3;attempts++)
+  const max = options.attempts ?? 3;
+  for(let attempts=1;attempts<=max;attempts++)
   {
     try
     {
@@ -150,7 +168,7 @@ async function withRetry(makeCall, options = {})
         const resetAt = new Date(Date.now() + asked);
         throw Object.assign(httpError(503, "Gemini's daily limit for reading code is used up"), { quotaResetAt: resetAt });
       }
-      if(RETRYABLE_STATUSES.includes(error.status) && attempts<3)
+      if(RETRYABLE_STATUSES.includes(error.status) && attempts<max)
       {
         if (asked) console.warn(`Gemini quota hit, waiting ${Math.round(asked / 1000) + 1} s as asked`);
         await sleep(asked ? asked + 1000 : 1000 * 2 ** (attempts - 1) + Math.random()*500);
@@ -174,13 +192,13 @@ async function withRetry(makeCall, options = {})
 }
 
 // kind ('explain' | 'hint') is only for the usage log.
-async function callGemini(kind, request)
+async function callGemini(kind, request, options)
 {
   const response = await withRetry((signal) => getClient().models.generateContent({
     model:process.env.GEMINI_MODEL,
     contents: request.contents,
     config: {...request.config, abortSignal: signal},
-  }));
+  }), options);
   await recordUsage(kind, response.usageMetadata);
   return response;
 }

@@ -378,6 +378,9 @@ describe('AI: explain and hints', () =>
         assert.equal(first.body.explanation.difficulty, 'easy');
         assert.deepEqual(first.body.explanation.filesToLookAt, []);          // no code read yet → invented paths dropped
         assert.equal(first.body.explanationMeta.grounded, false);
+        assert.equal(first.body.explanation.hardWords[0].word, 'Query');
+        assert.match(first.body.explanation.summary, /^The search box .* small letters\.$/);      // the old fields, for old pages and the other prompts
+        assert.deepEqual(first.body.explanation.skillsNeeded, ['JavaScript']);
         await request(app).post('/api/issues/explain').set('Cookie', cookie).send({ url: 'https://github.com/acme/widgets/issues/2' }).expect(200);
         assert.equal(gemini.calls.generate, 1);
         assert.equal(await used(user), 1);
@@ -392,13 +395,36 @@ describe('AI: explain and hints', () =>
 
     test('three hints, then no more', async () =>
     {
+        const plan = { hint: 'Here is a plan.', steps: ['Read the test.', 'Write a new test.'], encouragement: 'Go on.' };
+        gemini.answers = [gemini.hint, gemini.hint, plan];
         for (const level of [1, 2, 3])
         {
             const res = await request(app).post(`/api/contributions/${contributionId}/hint`).set('Cookie', cookie).send({}).expect(200);
             assert.equal(res.body.level, level);
+            if (level === 3) assert.equal(res.body.hint, 'Here is a plan.\n\n1. Read the test.\n2. Write a new test.');
         }
         await request(app).post(`/api/contributions/${contributionId}/hint`).set('Cookie', cookie).send({}).expect(400);
         assert.equal(await used(user), 4);
+    });
+
+    test('hard language goes back to Gemini once, for the same AI use; a failed second try keeps the first answer', async () =>
+    {
+        const hard = { ...gemini.explanation, firstSteps: ['Run `npm run magic`.', 'Read the issue.'] };
+        const explain = async (number, answers) =>
+        {
+            const reader = await makeUser();
+            github.addIssue({ repo: 'acme/widgets', number });
+            gemini.reset();
+            gemini.answers = answers;
+            const res = await request(app).post('/api/issues/explain').set('Cookie', cookieFor(reader)).send({ url: `https://github.com/acme/widgets/issues/${number}` }).expect(200);
+            assert.equal(gemini.calls.generate, 2);
+            assert.match(gemini.requests[1].at(-1).parts[0].text, /npm run magic/);
+            assert.equal(await used(reader), 1);
+            return res.body.explanation.firstSteps;
+        };
+        assert.deepEqual(await explain(41, [hard]), gemini.explanation.firstSteps);
+        assert.deepEqual(await explain(42, [hard, Object.assign(new Error('busy'), { status: 503 })]), ['Read the issue.']);      // without the invented command
+        assert.deepEqual(await explain(43, [hard, hard]), ['Read the issue.']);
     });
 
     test('no uses left → 429, and Gemini is not called', async () =>

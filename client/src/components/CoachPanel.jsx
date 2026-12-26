@@ -1,22 +1,50 @@
 import { Clock, FileCode, Footprints, LoaderCircle, RefreshCw, X } from 'lucide-react';
-import { Inline } from '../utils/richText';
+import { Inline, RichText, toSteps } from '../utils/richText';
 import { clockTime } from '../utils/clockTime';
 import { RUNGS } from '../constants';
-import Difficulty from './Difficulty';
 import IssueChat from './IssueChat';
 
 const READ_COST = 5;
 
+const WHY = { easy: 'Why it is easy', medium: 'Why it is medium', hard: 'Why it is hard' };
+
+const Points = ({ items }) => <ul>{items.map((t, i) => <li key={i}><Inline text={t} /></li>)}</ul>;
+const Meanings = ({ items }) => <ul className="needs">{items.map(([word, meaning], i) => <li key={i}><strong><Inline text={word} /></strong>: <Inline text={meaning} /></li>)}</ul>;
+
+// Short parts with titles. An explanation from before this format has only `summary`: it stays one paragraph.
 function Explanation({ issue, canGround, explain, noUses })
 {
     const e = issue.explanation;
     const meta = issue.explanationMeta;
     return (
         <div className="explanation">
-            <p className="voice"><Inline text={e.summary} /></p>
-            <Difficulty level={e.difficulty} />
-            <p className="difficulty-reason"><Inline text={e.difficultyReason} /></p>
-            {e.skillsNeeded.length > 0 && <p className="difficulty-reason">You'll use {e.skillsNeeded.join(', ')}.</p>}
+            {e.whatHappens ? (
+                <>
+                    <section><h3>What happens now</h3><div className="voice"><RichText text={e.whatHappens} /></div></section>
+                    <section>
+                        <h3>What the author wants</h3>
+                        <div className="voice"><RichText text={e.whatIsWanted} />{e.parts?.length > 0 && <Points items={e.parts} />}</div>
+                    </section>
+                </>
+            ) : <div className="voice"><RichText text={e.summary} /></div>}
+            <section>
+                <h3 className="why-title">{WHY[e.difficulty] ?? WHY.medium} <Bars level={e.difficulty} /></h3>
+                <div className="voice"><RichText text={e.difficultyReason} /></div>
+            </section>
+            {e.hardWords?.length > 0 && (
+                <section>
+                    <h3>Words in this issue</h3>
+                    <Meanings items={e.hardWords.map((w) => [w.word, w.meaning])} />
+                </section>
+            )}
+            {e.skillsNeeded?.length > 0 && (
+                <section>
+                    <h3>You need to know</h3>
+                    {e.skills?.length > 0
+                        ? <Meanings items={e.skills.map((k) => [k.name, k.meaning])} />
+                        : <p className="voice">{e.skillsNeeded.join(', ')}</p>}
+                </section>
+            )}
             <p className="meta">{meta?.grounded ? <>Explained from the code at <code>{meta.commitSha?.slice(0, 7)}</code></> : 'Explained from the text of the issue, not from the code'}</p>
             {!meta?.grounded && canGround && (
                 <button type="button" className="btn btn-secondary" onClick={() => explain.run(true)} aria-disabled={explain.busy} disabled={noUses}>
@@ -27,14 +55,56 @@ function Explanation({ issue, canGround, explain, noUses })
     );
 }
 
-function Hints({ hints, newHint, newHintRef })
+function Bars({ level })
 {
-    return hints.map((h) => (
-        <div key={h.level} className="hint" ref={newHint === h.level ? newHintRef : undefined} tabIndex={newHint === h.level ? -1 : undefined} data-new={newHint === h.level}>
-            <h4>{RUNGS[h.level - 1]}</h4>
-            <p className="voice"><Inline text={h.text} /></p>
+    const n = { easy: 1, medium: 2, hard: 3 }[level] ?? 2;
+    return <span className="difficulty-scale" aria-hidden="true">{[1, 2, 3].map((x) => <span key={x} className={x <= n ? 'on' : undefined} />)}</span>;
+}
+
+// While the reader still has to understand the issue, the explanation has the wide column, above the author's text
+export function ExplainCard({ issue, canGround, explain, noUses, titleRef })
+{
+    const e = issue.explanation;
+    return (
+        <section className="coach-explains" aria-labelledby="explains-title">
+            <h2 id="explains-title" ref={titleRef} tabIndex={-1}><Footprints size={18} aria-hidden="true" /> {e ? 'Your AI coach explains it' : 'Not sure what this means?'}</h2>
+            {e ? <Explanation issue={issue} canGround={canGround} explain={explain} noUses={noUses} /> : (
+                <>
+                    <p className="voice">Your AI coach can explain it in simple words: what happens now, what must change, and what you need to know.</p>
+                    <button type="button" className="btn btn-primary" onClick={() => explain.run()} aria-disabled={explain.busy} disabled={noUses}>
+                        {explain.busy ? <><LoaderCircle size={16} className="spin" aria-hidden="true" /> Reading the issue…</> : <>Explain this issue <span className="cost">1 AI use</span></>}
+                    </button>
+                    {explain.busy && <p className="meta">This can take up to 20 seconds.</p>}
+                </>
+            )}
+            {explain.error && <p className="coach-err" role="alert">{explain.error}</p>}
+        </section>
+    );
+}
+
+function HintText({ text })
+{
+    const steps = toSteps(text);
+    return steps
+        ? <ol className="voice plan">{steps.map((s, i) => <li key={i}><Inline text={s} /></li>)}</ol>
+        : <div className="voice"><RichText text={text} /></div>;
+}
+
+const rung = (h) => RUNGS[h.level - 1].replace(/\.$/, '').replace('. Still', ', still');
+
+// The newest hint is open and comes first. The ones before it are one line each.
+function Hint({ h, latest, latestRef })
+{
+    return (
+        <div className="hint" ref={latest ? latestRef : undefined} tabIndex={latest ? -1 : undefined} data-new={latest}>
+            <h4>{rung(h)}</h4>
+            <HintText text={h.text} />
         </div>
-    ));
+    );
+}
+function OlderHints({ hints })
+{
+    return hints.map((h) => <details key={h.level} className="old-hint"><summary>Hint {h.level}: {rung(h).toLowerCase()}</summary><HintText text={h.text} /></details>);
 }
 
 // Everything about reading the repository's code, until it has been read. After that, the files are in the task "Write the fix".
@@ -89,29 +159,20 @@ export default function CoachPanel({ id, data, step, code, left, explain, hint, 
     const inReview = step === 'review';
     const noUses = left < 1;
     const chat = data.chat ?? [];
-    const shown = <Hints hints={data.hints} newHint={hint.latest} newHintRef={hint.ref} />;
+    const newest = data.hints.at(-1);
+    const older = <OlderHints hints={data.hints.slice(0, -1).reverse()} />;
     const modal = sheet && open;
     return (
         <aside className="coach" data-sheet={sheet} data-open={open} aria-labelledby="coach-title" role={modal ? 'dialog' : undefined} aria-modal={modal || undefined}>
             <div className="coach-title">
-                <h2 id="coach-title" ref={titleRef} tabIndex={-1}><Footprints size={18} aria-hidden="true" /> Your AI coach</h2>
+                <h2 id="coach-title" ref={titleRef} tabIndex={-1}><Footprints size={18} aria-hidden="true" /> {step === 'new' ? 'Ask your AI coach' : 'Your AI coach'}</h2>
                 {sheet && <button type="button" ref={closeRef} className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close the coach"><X size={20} /></button>}
             </div>
             {noUses && <p className="coach-err">No AI uses left today. They reset at midnight IST.</p>}
-            {!inReview && (e ? <Explanation issue={issue} canGround={code.status === 'ready'} explain={explain} noUses={noUses} /> : (
-                <div className="explanation">
-                    <p className="voice">Not sure what this means? I can read it with you: what must change, how hard it is, and where to start.</p>
-                    <button type="button" className="btn btn-primary" onClick={() => explain.run()} aria-disabled={explain.busy} disabled={noUses}>
-                        {explain.busy ? <><LoaderCircle size={16} className="spin" aria-hidden="true" /> Reading the issue…</> : <>Explain this issue <span className="cost">1 AI use</span></>}
-                    </button>
-                    {explain.busy && <p className="meta">This usually takes 10 to 20 seconds.</p>}
-                </div>
-            ))}
-            {explain.error && <p className="coach-err" role="alert">{explain.error}</p>}
             {!inReview && step !== 'new' && e && (
                 <section aria-labelledby="hints-title">
                     <h3 id="hints-title">Stuck?</h3>
-                    {shown}
+                    {newest && <Hint h={newest} latest={hint.latest === newest.level} latestRef={hint.ref} />}
                     {hint.encouragement && <p className="meta">{hint.encouragement}</p>}
                     {data.hintLevel < 3 ? (
                         <button type="button" className="btn btn-secondary" onClick={hint.next} aria-disabled={hint.busy} disabled={noUses}>
@@ -119,15 +180,19 @@ export default function CoachPanel({ id, data, step, code, left, explain, hint, 
                         </button>
                     ) : <p className="meta">That is every hint. The maintainer is the best next step: ask on the issue.</p>}
                     {hint.error && <p className="coach-err" role="alert">{hint.error}</p>}
+                    {older}
                 </section>
             )}
-            {(step !== 'new' || e || chat.length > 0) && <IssueChat key="chat" contributionId={id} initial={chat} grounded={code.status === 'ready'} inReview={inReview} noUses={noUses} />}
+            {!inReview && step !== 'new' && (e
+                ? <details className="again"><summary>What this issue asks</summary><Explanation issue={issue} canGround={code.status === 'ready'} explain={explain} noUses={noUses} /></details>
+                : <ExplainCard issue={issue} explain={explain} noUses={noUses} />)}
+            <IssueChat key="chat" contributionId={id} initial={chat} grounded={code.status === 'ready'} inReview={inReview} noUses={noUses} />
             {!inReview && <ReadCode code={code} left={left} />}
             {inReview && e && (
                 <details>
                     <summary><FileCode size={15} aria-hidden="true" /> Explanation{data.hints.length > 0 && ` and ${data.hints.length} ${data.hints.length === 1 ? 'hint' : 'hints'}`}</summary>
                     <Explanation issue={issue} explain={explain} noUses={noUses} />
-                    {shown}
+                    {newest && <Hint h={newest} />}{older}
                 </details>
             )}
         </aside>

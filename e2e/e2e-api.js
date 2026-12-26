@@ -108,21 +108,27 @@ globalThis.fetch = async (input, init) =>
 const llm = require(path.join(SERVER, 'services/llmService'));
 const models = llm.getClient().models;
 const EXPLANATION = {
-    summary: 'The cart badge shows "1 items" when one product is in the cart. Choose "item" or "items" from the count, in the one place where the badge text is built.',
-    difficulty: 'easy', difficultyReason: 'One small change in one component.',
-    skillsNeeded: ['JavaScript', 'React'], firstSteps: ['Run `npm install` and `npm test`.', 'Find where the badge label is built.', 'Add a test for a cart with one product.'],
+    hardWords: [{ word: 'Badge', meaning: 'the small number on the cart' }],
+    whatHappens: 'The cart badge shows "1 items" when the cart has one product.', whatIsWanted: 'The badge must use the right word.',
+    parts: ['One product: show "1 item".', 'Two or more products: show "items".'],
+    difficulty: 'easy', difficultyReason: 'You change one small part.',
+    skills: [{ name: 'JavaScript', meaning: 'the language of this project' }], firstSteps: ['Run `npm install` and `npm test`.', 'Find where the badge label is built.', 'Add a test for a cart with one product.'],
     mentionedFiles: [], questionsToAskMaintainer: ['Should an empty cart hide the badge?'], warnings: [], filesToLookAt: [],
 };
-models.generateContent = async ({ config }) =>
+models.generateContent = async ({ config, contents }) =>
 {
     await sleep(300);
     if (config.systemInstruction.includes('hint ladder'))
-        return { text: JSON.stringify({ hint: 'Look at where the label is built from the count. What happens when the count is exactly one?', encouragement: 'This is a one-line change. You have got it.' }) };
+    {
+        const plan = contents.includes('<rung>3</rung>');
+        return { text: JSON.stringify({ hint: plan ? 'Here is a plan.' : 'Look at where the label is built from the count. What happens when the count is exactly one?',
+            steps: plan ? ['Write a test for one product.', 'Run it and see it fail.', 'Change the word and run it again.'] : [], encouragement: 'You learn how a label gets its text.' }) };
+    }
     return { text: JSON.stringify(EXPLANATION) };
 };
 models.generateContentStream = async () =>
 {
-    const pieces = 'Start where the badge label is built from `count`. Run the tests first, then add one for a single product.'.match(/.{1,10}/gs);
+    const pieces = 'Start with the badge.\n\n1. Find where the label is built from `count`.\n2. Run the tests first, then **add one for a single product.**'.match(/.{1,10}/gs);
     return (async function* () { for (const p of pieces) { await sleep(40); yield { text: p }; } })();
 };
 models.embedContent = async ({ contents }) => ({ embeddings: contents.map(() => ({ values: Array.from({ length: 768 }, (_, i) => Math.sin(i)) })) });
