@@ -194,6 +194,15 @@ function Ready({ issue, ticks, change, sync })
                 <Tick name="fixes" {...tick}><code>Fixes #{issue.number}</code> is in the description. Then GitHub closes the issue at the merge.</Tick>
                 <Tick name="screens" {...tick}>A picture before and after, if people can see the change</Tick>
             </ul>
+            <div className="open-pr">
+                <h3>Then open it on GitHub</h3>
+                <ol>
+                    <li>Push your branch to your fork, if you did not do it yet.<pre tabIndex={0}>git push -u origin HEAD</pre></li>
+                    <li>Click the button below. On the GitHub page, click <strong>compare across forks</strong>.</li>
+                    <li>For <strong>head</strong>, choose your fork. For <strong>compare</strong>, choose your branch.</li>
+                    <li>Click <strong>Create pull request</strong>, paste the description and complete it.</li>
+                </ol>
+            </div>
             <details><summary>The description that you copy</summary><pre tabIndex={0}>{text}</pre></details>
             <div className="actions">
                 <CopyButton className="btn btn-primary" text={text} open={`https://github.com/${issue.repo}/compare`}>Copy description and open GitHub</CopyButton>

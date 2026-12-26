@@ -120,8 +120,7 @@ function Coach({ id })
             setData((prev) => ({ ...prev, issue }));
             if (regenerate) change({ 'step-0': false, 'step-1': false, 'step-2': false, 'step-3': false, 'step-4': false, 'step-5': false });     // other steps now
             setAnnounce('Explanation ready');
-            if (phone) setCoachOpen(true);
-            else coachTitle.current?.focus({ preventScroll: true });      // its button is gone now
+            coachTitle.current?.focus({ preventScroll: true });      // its button is gone now
             refreshMe();                 // update the AI-uses meter
         }
         catch (err) { setExplainError(err.message); }
@@ -220,7 +219,7 @@ function Coach({ id })
                     <div className="pad">
                         <h2 ref={taskTitle} tabIndex={-1} className="visually-hidden">The issue on GitHub</h2>
                         <GitHubIssue issue={issue} />
-                        <div className="actions"><button type="button" className="btn btn-secondary" onClick={() => change({ understood: true })}><Check size={16} aria-hidden="true" /> I understand it, go on</button></div>
+                        <div className="actions"><button type="button" className={`btn ${issue.explanation ? 'btn-primary' : 'btn-secondary'}`} onClick={() => change({ understood: true })}><Check size={16} aria-hidden="true" /> I understand it, go on</button></div>
                     </div>
                 </div>
             )}

@@ -751,7 +751,9 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 .files .meta, .files .btn { margin-top: 10px; }
 .work details { margin-top: 18px; }
 .work details pre { margin-top: var(--s2); }
-.git-steps ol { display: grid; gap: var(--s4); margin-top: var(--s2); padding-left: 1.4em; color: var(--ink-2); }
+.open-pr { margin-top: var(--s5); }
+.open-pr h3 { font-size: var(--t-md); font-weight: 650; letter-spacing: 0; line-height: 1.4; }
+:is(.git-steps, .open-pr) ol { display: grid; gap: var(--s4); margin-top: var(--s2); padding-left: 1.4em; color: var(--ink-2); }
 .git-steps .btn { margin-top: var(--s2); }
 .original { padding: 0 6px; }
 .original .sheet { margin: var(--s2) -6px 0; }
@@ -843,7 +845,8 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
   .wait li { grid-template-columns: 1fr; gap: 2px; }
   .coach-page summary { min-height: 44px; padding: 11px 0; }
   .coach-page .quiet-link { min-height: 44px; }
-  .coach-page :is(.say, .step-back) .quiet-link { display: inline; padding-block: 12px; }     /* inside a sentence: the touch area grows, the line doesn't */
+  .coach-page :is(.say, .step-back) .quiet-link { min-height: 0; padding-block: 12px; margin-block: -12px; }     /* inside a sentence: the touch area grows, the margin keeps the line as it was */
+  .coach-page textarea { font-size: 1rem; }      /* an iPhone zooms the page for smaller text */
   .ticks label { min-height: 44px; }
   .coach { position: static; max-height: none; }
   .coach[data-sheet='true'] {
@@ -995,8 +998,16 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 @media (max-width: 400px) {
   .feed-gate .btn-lg { padding-inline: 14px; white-space: nowrap; }
   .gh-owner { display: none; }
-  .user-link, .navbar[data-signed-in='true'] .brand > span { display: none; }
 }
+/* one row for the signed-in bar on every phone */
+@media (max-width: 480px) {
+  .navbar[data-signed-in='true'] .brand > span { display: none; }
+  .navbar-inner { gap: var(--s2); }
+  .nav-right { gap: var(--s1); }
+  .user-link { justify-content: center; min-width: 44px; }
+}
+@media (max-width: 400px) { .ai-meter .left { display: none; } }
+@media (max-width: 374px) { .brand:has(+ .nav-links) { display: none; } }     /* Issues goes to the same page */
 
 /* fingers: every control is at least 44px high */
 @media (pointer: coarse) {
