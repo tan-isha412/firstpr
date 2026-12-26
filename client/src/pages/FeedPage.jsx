@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, RotateCcw, Star } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES } from '../constants';
 import ProjectIssues from '../components/ProjectIssues';
+import LanguageIcon from '../components/LanguageIcon';
 import Landing from '../components/Landing';
 import FeedGate from '../components/FeedGate';
-import SkeletonRow from '../components/SkeletonRow';
+import { Hills } from '../components/CoachSky';
 import { rememberFeedSearch } from '../utils/feedSearch';
 import { chosenIssue, forgetChosenIssue, signedInBefore } from '../utils/signIn';
 import { Inline } from '../utils/richText';
@@ -87,6 +88,7 @@ function Feed()
     const [reload, setReload] = useState(0);
     const [savedIds, setSavedIds] = useState(null);   // githubIssueID → this user's saved contribution id; null until known
     const [chosen, setChosen] = useState(null);       // the issue from "Sign in to save": { title, id } or { title, error }
+    const [filtersOpen, setFiltersOpen] = useState(false);  // on a phone they are behind one button
     const [preview, setPreview] = useState(false);          // the sign-in ran out: the server sends only a few issues
     const stars = STAR_OPTIONS.some((o) => o.value === params.get('stars')) ? params.get('stars') : '10';   // smallest repo star count shown
     const hideClaimed = params.has('hideClaimed');          // leave out issues someone recently asked to work on
@@ -191,110 +193,122 @@ function Feed()
         .sort((a, b) => user.languages.indexOf(a.value) - user.languages.indexOf(b.value));
     const tabs = [...mine, ...LANGUAGES.filter((l) => !mine.includes(l))];
     const current = LANGUAGES.find((l) => l.value === language)?.label;
+    const filtersOn = (stars !== '10') + hideClaimed + hideQuiet;
     return (
-        <section id="feed" aria-labelledby="feed-title">
-            <div className="page-head">
-                <h1 id="feed-title" className="feed-title">Good first issues</h1>
-            </div>
-            <p className="page-lede">
-                Open, unassigned, no linked pull request, active in the last 30 days. Issues someone already asked for are marked.
-                {' '}Projects with active maintainers come first. In each project, issues nobody asked for come first, then the newest activity.
-            </p>
-            {user && (
-                <p className="feed-langs">
-                    {mine.length > 0 && <span>Your languages come first: {mine.map((l) => l.label).join(', ')}.</span>}
-                    <Link className="text-link" to="/my#preferences">{mine.length > 0 ? 'Change languages' : 'Choose your languages'}</Link>
-                </p>
-            )}
-            {chosen && (
-                <div className={`callout first-step${chosen.error ? ' callout-error' : ''}`} role={chosen.error ? 'alert' : 'status'}>
-                    <div className="callout-body">
-                        <strong>{chosen.error ? 'Couldn\'t save the issue you chose' : 'Saved: the issue you chose'}</strong>
-                        <span><Inline text={chosen.title} />{chosen.error && <>. {chosen.error}</>}</span>
+        <div className="coach-page feed-page" data-stop="saved">
+            <header className="coach-sky feed-sky">
+                <Hills />
+                <div className="coach-top">
+                    <h1 id="feed-title">Good first issues in {current}</h1>
+                    <p className="feed-rules">Open, not assigned, no pull request, and active in the last 30 days.</p>
+                    {user && (
+                        <div className="feed-langs">
+                            <div className="lang-tabs" role="group" aria-label="Language">
+                                {tabs.map((l) => (
+                                    <button key={l.value} type="button" className="lang-tab" aria-pressed={language === l.value}
+                                            onClick={() => setParam('lang', l.value)}>
+                                        <LanguageIcon language={l.value} /> {l.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <Link className="quiet-link" to="/settings">{mine.length > 0 ? 'Change your languages' : 'Choose your languages'}</Link>
+                        </div>
+                    )}
+                </div>
+            </header>
+            <section id="feed" className="my-body feed-body" aria-labelledby="feed-title">
+                {user && (
+                    <div className="feed-tools">
+                        <button type="button" className="btn btn-secondary filters-toggle" aria-expanded={filtersOpen} aria-controls="feed-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+                            <SlidersHorizontal size={16} aria-hidden="true" /> Filters{filtersOn > 0 && ` (${filtersOn} on)`}
+                        </button>
+                        <div id="feed-filters" className="feed-filters" data-open={filtersOpen}>
+                            <div className="star-filter" role="group" aria-labelledby="stars-label">
+                                <span id="stars-label" className="filter-label">Project stars</span>
+                                {STAR_OPTIONS.map((o) => (
+                                    <button key={o.value} type="button" className="filter-chip" aria-pressed={stars === o.value}
+                                            onClick={() => setParam('stars', o.value)}>
+                                        {o.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <FilterCheck on={hideClaimed} onChange={(on) => setParam('hideClaimed', on ? '1' : null)}>Hide issues someone asked for</FilterCheck>
+                            <FilterCheck on={hideQuiet} onChange={(on) => setParam('hideQuiet', on ? '1' : null)}>Hide quiet repos</FilterCheck>
+                        </div>
+                        <details className="feed-order">
+                            <summary>How is this sorted?</summary>
+                            <p>Projects with active maintainers come first. In each project, issues that nobody asked for come first, then the newest activity.</p>
+                        </details>
+                    </div>
+                )}
+                {chosen && (
+                    <div className="sheet feed-chosen" role={chosen.error ? 'alert' : 'status'}>
+                        <p>
+                            <strong>{chosen.error ? 'Couldn\'t save the issue you chose' : 'Saved: the issue you chose'}</strong>
+                            <span><Inline text={chosen.title} />{chosen.error && <>. {chosen.error}</>}</span>
+                        </p>
                         {chosen.error
-                            ? <a className="text-link" href={chosen.url} target="_blank" rel="noopener noreferrer">Open it on GitHub <ArrowUpRight size={14} aria-hidden="true" /></a>
-                            : <Link className="btn btn-primary btn-sm" to={chosen.id ? `/my/${chosen.id}` : '/my'}>Get started <ArrowRight size={15} aria-hidden="true" /></Link>}
+                            ? <a className="btn btn-secondary" href={chosen.url} target="_blank" rel="noopener noreferrer">Open it on GitHub <ArrowUpRight size={16} aria-hidden="true" /></a>
+                            : <Link className="btn btn-primary" to={chosen.id ? `/my/${chosen.id}` : '/my'}>Get started <ArrowRight size={16} aria-hidden="true" /></Link>}
                     </div>
-                </div>
-            )}
-            {savedIds?.size === 0 && !chosen && (
-                <div className="callout first-step">
-                    <div className="callout-body">
-                        <strong>Your first step: save one issue</strong>
-                        <span>Look for active maintainers and a title you understand. Then select Get started, and the AI explains the issue and helps you while you work.</span>
-                    </div>
-                </div>
-            )}
+                )}
+                {savedIds?.size === 0 && !chosen && status === 'ready' && issues.length > 0 && (
+                    <p className="feed-tip"><strong>Your first one?</strong> Choose a project with active maintainers and a title that you understand.</p>
+                )}
 
-            {user && (
-                <div className="lang-tabs" role="group" aria-label="Language">
-                    {tabs.map((l) => (
-                        <button key={l.value} type="button" className="lang-tab" aria-pressed={language === l.value}
-                                onClick={() => setParam('lang', l.value)}>
-                            {l.label}
+                {/* One short sentence for screen readers, not the whole list */}
+                <p className="visually-hidden" role="status">
+                    {status === 'loading' ? 'Loading issues' : status === 'ready' ? `${projects.length} projects with ${issues.length} ${current} issues` : ''}
+                </p>
+                <div aria-busy={status === 'loading'}>
+                    {status === 'loading' && (
+                        <div className="project-list" aria-hidden="true">
+                            {[64, 48, 56].map((width) => (
+                                <div key={width} className="sheet project">
+                                    <div className="signpost feed-loading"><span className="skeleton" style={{ width: '80%', height: 18 }} /><span className="skeleton" style={{ width: '60%', height: 14 }} /></div>
+                                    <div className="project-issues feed-loading"><span className="skeleton" style={{ width: `${width}%`, height: 22 }} /><span className="skeleton" style={{ width: '35%', height: 14 }} /></div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {status === 'error' && (
+                        <div className="sheet pad" role="alert">
+                            <h2>Couldn't load issues</h2>
+                            <p className="say">{error}</p>
+                            <div className="actions"><button type="button" className="btn btn-secondary" onClick={() => setReload((n) => n + 1)}>
+                                <RotateCcw size={16} aria-hidden="true" /> Try again
+                            </button></div>
+                        </div>
+                    )}
+                    {status === 'ready' && issues.length === 0 && (
+                        <div className="sheet pad">
+                            <h2>No free {current} issues now</h2>
+                            <p className="say">{filtered
+                                ? 'Nothing matches these filters. Try fewer stars, or turn off a filter.'
+                                : 'Everything recent is taken or already has a pull request. Try another language.'}</p>
+                            {filtered && <div className="actions"><button type="button" className="btn btn-secondary" onClick={resetFilters}>Reset filters</button></div>}
+                        </div>
+                    )}
+                    {status === 'ready' && issues.length > 0 && (
+                        <ul className="project-list">
+                            {projects.map(([repo, list]) => (
+                                <ProjectIssues key={`${language}${filters}${repo}`} repo={repo} issues={list} savedIds={savedIds} />
+                            ))}
+                        </ul>
+                    )}
+                </div>
+
+                {status === 'ready' && (hasMore || moreError) && (
+                    <div className="load-more">
+                        <button type="button" className="btn btn-secondary" onClick={getMorePage} disabled={loadingMore}>
+                            {loadingMore ? 'Loading…' : moreError ? 'Try again' : 'Show more projects'}
                         </button>
-                    ))}
-                </div>
-            )}
-            {user && (
-                <div className="feed-filters">
-                    <div className="star-filter" role="group" aria-labelledby="stars-label">
-                        <span id="stars-label" className="filter-label">Repo stars</span>
-                        {STAR_OPTIONS.map((o) => (
-                            <button key={o.value} type="button" className="filter-chip" aria-pressed={stars === o.value}
-                                    onClick={() => setParam('stars', o.value)}>
-                                <Star size={13} aria-hidden="true" /> {o.label}
-                            </button>
-                        ))}
-                    </div>
-                    <FilterCheck on={hideClaimed} onChange={(on) => setParam('hideClaimed', on ? '1' : null)}>Hide issues someone asked for</FilterCheck>
-                    <FilterCheck on={hideQuiet} onChange={(on) => setParam('hideQuiet', on ? '1' : null)}>Hide quiet repos</FilterCheck>
-                </div>
-            )}
-
-            {/* One short sentence for screen readers, not the whole list */}
-            <p className="visually-hidden" role="status">
-                {status === 'loading' ? 'Loading issues' : status === 'ready' ? `${projects.length} projects with ${issues.length} ${current} issues` : ''}
-            </p>
-            <div aria-busy={status === 'loading'}>
-                {status === 'loading' && [0, 1, 2, 3, 4].map((i) => <SkeletonRow key={i} width={`${60 + ((i * 13) % 30)}%`} />)}
-                {status === 'error' && (
-                    <div className="empty" role="alert">
-                        <h3>Couldn't load issues</h3>
-                        <p>{error}</p>
-                        <button className="btn btn-secondary" onClick={() => setReload((n) => n + 1)}>
-                            <RotateCcw size={15} aria-hidden="true" /> Try again
-                        </button>
+                        {moreError && <p className="error-text" role="alert">{moreError}</p>}
                     </div>
                 )}
-                {status === 'ready' && issues.length === 0 && (
-                    <div className="empty">
-                        <h3>No free {current} issues right now</h3>
-                        <p>{filtered
-                            ? 'Nothing matches these filters. Try fewer stars, or turn off a filter.'
-                            : 'Everything recent is taken or already has a pull request. Try another language.'}</p>
-                        {filtered && <button className="btn btn-secondary" onClick={resetFilters}>Reset filters</button>}
-                    </div>
-                )}
-                {status === 'ready' && issues.length > 0 && (
-                    <ul className="project-list">
-                        {projects.map(([repo, list]) => (
-                            <ProjectIssues key={`${language}${filters}${repo}`} repo={repo} issues={list} savedIds={savedIds} />
-                        ))}
-                    </ul>
-                )}
-            </div>
 
-            {status === 'ready' && (hasMore || moreError) && (
-                <div className="load-more">
-                    <button className="btn btn-secondary" onClick={getMorePage} disabled={loadingMore}>
-                        {loadingMore ? 'Loading…' : moreError ? 'Try again' : 'Show more projects'}
-                    </button>
-                </div>
-            )}
-            {moreError && <p className="error-text load-more-error" role="alert">{moreError}</p>}
-
-            {status === 'ready' && preview && <FeedGate />}
-        </section>
+                {status === 'ready' && preview && <FeedGate />}
+            </section>
+        </div>
     );
 }

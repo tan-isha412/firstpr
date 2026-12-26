@@ -18,7 +18,4 @@ export const STATUSES = [
 export const SKILL_LEVELS = ['Beginner', 'Intermediate', 'Advanced'];
 
 // The three hints, in order
-export const RUNGS = ['A gentle nudge', 'A clearer direction', 'A specific pointer'];
-
-// Ready-made questions for the chat
-export const SUGGESTIONS = ['Where should I start?', 'How do I run this project locally?', 'What should my pull request include?'];
+export const RUNGS = ['Where to look.', 'What to look for there.', 'A short plan. Still no code.'];
