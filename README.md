@@ -16,11 +16,11 @@ Most "good first issues" are already taken, vague, or written for people who kno
 | **Understand** | Explains the issue in plain English: what's asked, how hard it is, first steps, files to read, questions for the maintainer. When the repo has been read, the explanation is grounded in its actual code and docs |
 | **Ask** | A chat about the issue. Answers stream in word by word and use the repo's code. It explains and points, but it won't write the fix |
 | **Get unstuck** | A 3-step hint ladder: a nudge, then a direction, then a specific pointer. Never the solution |
-| **Merge** | Your board from saved to merged. FirstPR finds your PR on GitHub by itself and follows it until it's merged |
+| **Merge** | All your issues on one trail, with the next step for each. FirstPR finds your PR on GitHub by itself and follows it until it's merged |
 
 | | |
 |---|---|
-| ![Hints and chat, dark mode](docs/screenshots/hints-chat-dark.png) | ![My issues board](docs/screenshots/board.png) |
+| ![Hints and chat, dark mode](docs/screenshots/hints-chat-dark.png) | ![My issues](docs/screenshots/board.png) |
 | ![Landing page and feed](docs/screenshots/landing.png) | ![Coach page on a phone](docs/screenshots/phone.png) |
 
 ## How it works

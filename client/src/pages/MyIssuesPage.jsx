@@ -1,59 +1,80 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
-import { ArrowRight, GitPullRequest, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Check, RefreshCw, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
-import { STATUSES } from '../constants';
-import { timeAgo } from '../utils/timeAgo';
+import MoreMenu from '../components/MoreMenu';
+import MyTrail, { MiniTrail } from '../components/MyTrail';
 import SignInCheck from '../components/SignInCheck';
-import { usePageTitle } from '../utils/usePageTitle';
-import Preferences from '../components/Preferences';
 import { Inline } from '../utils/richText';
+import { progress, STOP } from '../utils/step';
+import { timeAgo } from '../utils/timeAgo';
+import { usePageTitle } from '../utils/usePageTitle';
 
-const EMPTY_COLUMN = {
-    saved: 'Issues you saved from the feed.',
-    working: 'Move an issue here when you start.',
-    pr_opened: 'Found automatically once your PR mentions the issue.',
-    merged: 'Your merged pull requests.',
+const SHOWN = 4;       // rows before "Show all"
+
+// What to do next, in the same words as the Coach page. `why` is only on the large sheet.
+const NEXT = {
+    new: { text: 'Understand the issue', why: 'Read what the author wants. The coach can explain it.', button: 'Get started' },
+    tell: { text: 'Tell the maintainer you want it', why: 'Then nobody else starts the same fix.', button: 'Continue' },
+    write: { text: 'Write the fix', why: 'The coach has hints if you are stuck.', button: 'Continue' },
+    ready: { text: 'Open your pull request', why: 'Your fix is ready. Check it, then send it.', button: 'Continue' },
+    review: { text: 'Wait for the maintainer', why: 'They read your fix now. This can take days.', button: 'See the review' },
+    closed: { text: 'See why it was closed', why: 'Your pull request was closed without a merge.', button: 'See what to do' },
 };
+// The issue to continue: the closest to a merge where the next move is the reader's. Waiting comes last.
+const ORDER = ['closed', 'ready', 'write', 'tell', 'new', 'review'];
 
-function TaskCard({ c, main, onStatus, onRemove, onCheck, checking })
+function place(c)
 {
-    const name = `${c.issue?.repo} #${c.issue?.number}`;      // so each card's buttons say which issue
+    const { pr, step } = progress(c);
+    return { c, pr, step, stop: STOP[step], next: step === 'review' && pr?.state === 'closed' ? 'closed' : step };
+}
+const nameOf = (c) => `${c.issue.repo} #${c.issue.number}`;
+const title = (c) => <Inline text={c.issue.title} />;
+
+function PrLink({ pr })
+{
+    return <a className="my-pr" href={pr.url} target="_blank" rel="noopener noreferrer">Pull request #{pr.number}</a>;
+}
+
+function NextIssue({ item, menu })
+{
+    const { c, pr, next } = item;
+    const { text, why, button } = NEXT[next];
     return (
-        <article className="task-card">
-            <span className="issue-repo">{c.issue?.repo} <span className="num">#{c.issue?.number}</span></span>
-            <Link className="task-title" to={`/my/${c._id}`}>{c.issue?.title ? <Inline text={c.issue.title} /> : 'Issue no longer available'}</Link>
-            <span className="meta">Saved {timeAgo(c.createdAt)}</span>
-            {c.pr?.url && (
-                <a className="pr-link" href={c.pr.url} target="_blank" rel="noreferrer">
-                    <GitPullRequest size={14} aria-hidden="true" /> PR #{c.pr.number}
-                    <span className="chip-status" data-state={c.pr.state}>{c.pr.state}</span>
-                </a>
-            )}
-            {/* Explain, hints and chat are on the issue's page: a button says so, the title alone didn't */}
-            <Link className={`btn ${main ? 'btn-primary' : 'btn-secondary'} btn-sm task-open`} to={`/my/${c._id}`}>
-                {c.status === 'saved' ? 'Get started' : c.status === 'merged' ? 'View' : 'Continue'} <ArrowRight size={15} aria-hidden="true" />
-            </Link>
-            <div className="task-actions">
-                <select className="select" value={c.status} onChange={(e) => onStatus(c._id, e.target.value)} aria-label={`Status of ${name}`}>
-                    {STATUSES.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                </select>
-                {c.status !== 'merged' && (
-                    <button className="btn btn-ghost btn-icon" onClick={() => onCheck(c._id)} disabled={checking}
-                            title="Check GitHub for your pull request" aria-label={`Check GitHub for your pull request for ${name}`}>
-                        <RefreshCw size={15} className={checking ? 'spin' : undefined} />
-                    </button>
-                )}
-                <button className="btn btn-ghost btn-icon" onClick={() => onRemove(c._id)} title="Remove from my issues" aria-label={`Remove from my issues: ${name}`}>
-                    <Trash2 size={15} />
-                </button>
+        <article className="sheet next-issue" aria-labelledby="next-title">
+            <div className="pad">
+                <p className="my-meta"><span className="mono">{nameOf(c)}</span>{pr ? <PrLink pr={pr} /> : <span>Saved {timeAgo(c.createdAt)}</span>}</p>
+                <h2 id="next-title"><Link to={`/my/${c._id}`}>{title(c)}</Link></h2>
+            </div>
+            <div className="next-step">
+                <p><strong>{text}</strong><span>{why}</span></p>
+                <div className="next-actions">
+                    <Link className="btn btn-primary" to={`/my/${c._id}`}>{button} <ArrowRight size={17} aria-hidden="true" /></Link>
+                    {menu}
+                </div>
             </div>
         </article>
     );
 }
 
-// /my: the logged-in user's saved issues, as a board from saved to merged
+function Rows({ items, render, className, label })
+{
+    const [all, setAll] = useState(false);
+    const first = useRef(null);
+    useEffect(() => { if (all) first.current?.querySelector('a')?.focus(); }, [all]);      // the button is gone
+    return (
+        <>
+            <ul className={className} aria-label={label}>
+                {(all ? items : items.slice(0, SHOWN)).map((item, i) => <li key={item.c._id} ref={i === SHOWN ? first : undefined}>{render(item, i)}</li>)}
+            </ul>
+            {!all && items.length > SHOWN && <button type="button" className="show-all" onClick={() => setAll(true)}>Show all {items.length}</button>}
+        </>
+    );
+}
+
+// /my: the reader's saved issues. One to continue, the others as short rows, and what is already merged.
 export default function MyIssuesPage()
 {
     const { user, loading, loggedOut, unknown } = useAuth();
@@ -61,157 +82,166 @@ export default function MyIssuesPage()
     const userId = user?._id;          // not `user`: refreshMe() makes a new object after every AI use
     const [items, setItems] = useState([]);
     const [status, setStatus] = useState('loading');   // 'loading' | 'ready' | 'error'
-    const [error, setError] = useState('');
+    const [note, setNote] = useState(null);             // { text, bad }: the answer to the last action
     const [checkingId, setCheckingId] = useState(null);
     const [syncFailed, setSyncFailed] = useState(false);
-
+    const titleRef = useRef(null);
     usePageTitle('My issues');
+
+    const load = useCallback(async (signal) => {
+        const getList = async () => {
+            const list = await apiCall('/contributions', { signal });
+            setItems(list.filter((c) => c.issue));
+        };
+        // The saved list first; GitHub's answer can take a while
+        try {
+            await getList();
+            setStatus('ready');
+        } catch (err) {
+            if (err.name === 'AbortError') return;
+            setNote({ text: err.message, bad: true });
+            setStatus('error');
+            return;
+        }
+        try {
+            await apiCall('/contributions/sync', { method: 'POST', signal });
+            await getList();
+            setSyncFailed(false);
+        } catch (err) {
+            if (err.name !== 'AbortError') setSyncFailed(true);
+        }
+    }, []);
 
     // Hooks must run on every render, so they come before any early return below.
     useEffect(() => {
         if (!userId) return;
         const controller = new AbortController();
-        async function load()
-        {
-            const getList = async () => setItems(await apiCall('/contributions', { signal: controller.signal }));
-            // The saved list first; GitHub's answer can take a while
-            try {
-                await getList();
-                setStatus('ready');
-            } catch (err) {
-                if (err.name === 'AbortError') return;
-                setError(err.message);
-                setStatus('error');
-                return;
-            }
-            try {
-                await apiCall('/contributions/sync', { method: 'POST', signal: controller.signal });
-                await getList();
-                setSyncFailed(false);
-            } catch (err) {
-                if (err.name !== 'AbortError') setSyncFailed(true);
-            }
-        }
-        load();
+        load(controller.signal);
         return () => controller.abort();
-    }, [userId]);
+    }, [userId, load]);
 
-    // "Change languages" on the feed links here. The list above has its height only when it's ready.
-    useEffect(() => {
-        if (hash === '#preferences' && status !== 'loading')
-            document.getElementById('preferences')?.scrollIntoView();
-    }, [hash, status]);
-
-    async function changeStatus(id, newStatus)
+    async function move(c, newStatus)
     {
-        setError('');
+        setNote(null);
         try
         {
-            const updated = await apiCall(`/contributions/${id}`, { method: 'PATCH', body: JSON.stringify({ status: newStatus }) });
-            setItems((prev) => prev.map((c) => (c._id === id ? updated : c)));
+            const updated = await apiCall(`/contributions/${c._id}`, { method: 'PATCH', body: JSON.stringify({ status: newStatus }) });
+            setItems((prev) => prev.map((x) => (x._id === c._id ? updated : x)));
+            setNote({ text: newStatus === 'merged' ? `${nameOf(c)} is marked as merged.` : `${nameOf(c)} is back in your open issues.` });
+            titleRef.current?.focus();       // the issue moved, and its menu with it
         }
-        catch (err)
-        {
-            setError(err.message);
-        }
+        catch (err) { setNote({ text: err.message, bad: true }); }
     }
 
-    async function remove(id)
+    async function remove(c)
     {
         if (!window.confirm('Remove this issue from your list? Its hints and chat are deleted too.')) return;
-        setError('');
+        setNote(null);
         try
         {
-            await apiCall(`/contributions/${id}`, { method: 'DELETE' });
-            setItems((prev) => prev.filter((c) => c._id !== id));
+            await apiCall(`/contributions/${c._id}`, { method: 'DELETE' });
+            setItems((prev) => prev.filter((x) => x._id !== c._id));
+            setNote({ text: `${nameOf(c)} is removed.` });
+            titleRef.current?.focus();
         }
-        catch (err)
-        {
-            setError(err.message);
-        }
+        catch (err) { setNote({ text: err.message, bad: true }); }
     }
 
-    async function checkGitHub(id)
+    async function checkGitHub(c)
     {
-        setError('');   // clear the message from an earlier click
-        setCheckingId(id);
+        if (checkingId) return;
+        setNote(null);
+        setCheckingId(c._id);
         try
         {
-            const updated = await apiCall(`/contributions/${id}/sync`, { method: 'POST' });
-            setItems((prev) => prev.map((c) => (c._id === id ? updated : c)));
+            const updated = await apiCall(`/contributions/${c._id}/sync`, { method: 'POST' });
+            setItems((prev) => prev.map((x) => (x._id === c._id ? updated : x)));
+            setNote({ text: updated.pr?.url ? `Pull request #${updated.pr.number} for ${nameOf(c)} is ${updated.pr.state}.` : `No pull request for ${nameOf(c)} yet. Write "Fixes #${c.issue.number}" in its description, so FirstPR can find it.` });
         }
-        catch (err)
-        {
-            setError(err.message);   // e.g. 429 "Checked GitHub less than a minute ago"
-        }
-        finally
-        {
-            setCheckingId(null);
-        }
+        catch (err) { setNote({ text: err.message, bad: true }); }   // e.g. 429 "Checked GitHub less than a minute ago"
+        finally { setCheckingId(null); }
     }
-
-    // One card has the solid button: the open issue that is furthest along
-    const main = ['pr_opened', 'working', 'saved'].flatMap((s) => items.filter((c) => c.status === s))[0];
 
     if (loading) return null;
     if (unknown) return <SignInCheck />;
     if (!user) return <Navigate to="/" replace state={{ signInFor: !loggedOut }} />;   // logged out → back to the feed
+    if (hash === '#preferences') return <Navigate to="/settings" replace />;            // an old link
+
+    const placed = items.map(place);
+    const merged = placed.filter((p) => p.step === 'merged');
+    const [main, ...others] = ORDER.flatMap((next) => placed.filter((p) => p.next === next));
+    const counts = {};
+    for (const p of placed) counts[p.stop] = (counts[p.stop] ?? 0) + 1;
+    const here = main?.stop ?? (merged.length ? 'merged' : 'understand');
+
+    const menu = ({ c, step, pr }) => (
+        <MoreMenu name={nameOf(c)} busy={checkingId === c._id} items={[
+            step !== 'merged' && { label: 'Look for my pull request', icon: RefreshCw, run: () => checkGitHub(c) },
+            step !== 'merged' && { label: 'Mark as merged', icon: Check, run: () => move(c, 'merged') },
+            step === 'merged' && pr?.state !== 'merged' && { label: 'Not merged yet', icon: Undo2, run: () => move(c, 'working') },
+            { label: 'Open the issue on GitHub', icon: ArrowUpRight, href: c.issue.url },
+            { label: 'Remove from my issues', icon: Trash2, run: () => remove(c), danger: true },
+        ].filter(Boolean)} />
+    );
 
     return (
-        <>
-            <section aria-labelledby="my-title">
-                <div className="page-head">
-                    <h1 id="my-title" className="feed-title">My issues</h1>
-                    {status === 'ready' && <span className="count">{items.length} {items.length === 1 ? 'issue' : 'issues'}</span>}
-                </div>
-                <p className="page-lede">From saved to merged. FirstPR checks GitHub for your pull requests each time you open this page.</p>
-
-                {error && <div className="callout callout-error" role="alert" style={{ marginBottom: 'var(--s5)' }}>{error}</div>}
-                {syncFailed && <p className="callout" role="status" style={{ marginBottom: 'var(--s5)' }}>Couldn't check GitHub for new pull requests. This list shows the last known state.</p>}
-                {status === 'loading' && (
-                    <div className="board" aria-hidden="true">
-                        {STATUSES.map((s) => <span key={s.value} className="skeleton" style={{ height: 140 }} />)}
+        <div className="coach-page my-page" data-stop={here} aria-busy={status === 'loading'}>
+            <MyTrail counts={counts} here={here} titleRef={titleRef} />
+            <div className="my-body">
+                <p className="my-note" role="status" data-shown={Boolean(note && !note.bad)}>{note && !note.bad && note.text}</p>
+                {note?.bad && (
+                    <div className="coach-notice" role="alert"><TriangleAlert size={18} aria-hidden="true" />
+                        <div><p>{note.text}</p>{status === 'error' && <button type="button" className="btn btn-secondary" onClick={() => { setNote(null); setStatus('loading'); load(); }}>Try again</button>}</div>
                     </div>
                 )}
-                {status === 'ready' && items.length === 0 && (
-                    <div className="empty">
-                        <h3>No saved issues yet</h3>
-                        <p>Save an issue from the feed. Here, you can then get it explained, ask for hints, and follow your pull request until it's merged.</p>
-                        <Link className="btn btn-primary" to="/">Browse issues</Link>
+                {syncFailed && <p className="my-note" data-shown="true">FirstPR could not reach GitHub. Your pull requests can be out of date.</p>}
+                {status === 'loading' && <div className="sheet my-loading"><span className="skeleton" style={{ width: 180, height: 15 }} /><span className="skeleton" style={{ width: '65%', height: 32 }} /></div>}
+
+                {status === 'ready' && !main && (
+                    <div className="sheet pad my-start">
+                        <h2>{merged.length ? 'All your issues are merged' : 'Your trail starts with one issue'}</h2>
+                        <p className="say">{merged.length ? 'The next one is easier.' : 'Save one that you like. FirstPR then goes with you from the first read to the merge.'}</p>
+                        <div className="actions"><Link className="btn btn-primary" to="/">{merged.length ? 'Find your next issue' : 'Find an issue'} <ArrowRight size={17} aria-hidden="true" /></Link></div>
                     </div>
                 )}
-                {status === 'ready' && items.length > 0 && (
-                    <div className="board">
-                        {STATUSES.map((s) => {
-                            const inColumn = items.filter((c) => c.status === s.value);
-                            return (
-                                <section key={s.value} className="column" data-status={s.value} aria-label={s.label}>
-                                    <h2 className="column-head"><span className="dot" aria-hidden="true" />{s.label}<span className="count">{inColumn.length}</span></h2>
-                                    {inColumn.length === 0 && <p className="column-empty">{EMPTY_COLUMN[s.value]}</p>}
-                                    {inColumn.map((c) => (
-                                        <TaskCard key={c._id} c={c} main={c === main} onStatus={changeStatus} onRemove={remove} onCheck={checkGitHub} checking={checkingId === c._id} />
-                                    ))}
-                                </section>
-                            );
-                        })}
-                    </div>
+                {main && <NextIssue item={main} menu={menu(main)} />}
+                {others.length > 0 && (
+                    <section aria-labelledby="others-title">
+                        <h2 id="others-title" className="my-heading">Your other issues</h2>
+                        <div className="sheet">
+                            <Rows items={others} className="my-rows" render={(p) => (
+                                <>
+                                    <MiniTrail stop={p.stop} />
+                                    <div className="row-issue"><Link to={`/my/${p.c._id}`}>{title(p.c)}</Link><span className="mono">{nameOf(p.c)}</span></div>
+                                    <span className="row-next" data-kind={p.next}>{NEXT[p.next].text}</span>
+                                    {menu(p)}
+                                </>
+                            )} />
+                        </div>
+                    </section>
                 )}
-            </section>
-
-            <section id="preferences" className="settings" aria-labelledby="prefs-title">
-                <div>
-                    <h2 id="prefs-title" className="settings-title">Preferences</h2>
-                    <p>What your feed shows first, and how much detail the coach gives you.</p>
-                </div>
-                <Preferences />
-            </section>
-
-            <section className="settings" aria-labelledby="data-title">
-                <div>
-                    <h2 id="data-title" className="settings-title">Your data</h2>
-                    <p>Everything FirstPR keeps about you is listed on the <Link className="text-link" to="/privacy">privacy page</Link>.</p>
-                </div>
-            </section>
-        </>
+                {merged.length > 0 && (
+                    <section aria-labelledby="merged-title">
+                        <h2 id="merged-title" className="my-heading">Merged</h2>
+                        <div className="sheet">
+                            <Rows items={merged} className="my-merged" render={(p, i) => (
+                                <>
+                                    <span className="mono line" aria-hidden="true">{i + 1} +</span>
+                                    <div className="row-issue"><Link to={`/my/${p.c._id}`}>{title(p.c)}</Link><span className="mono">{nameOf(p.c)}</span></div>
+                                    {p.pr ? <PrLink pr={p.pr} /> : <span className="my-pr">Marked by you</span>}
+                                    {menu(p)}
+                                </>
+                            )} />
+                        </div>
+                    </section>
+                )}
+                {status === 'ready' && (
+                    <p className="my-links">
+                        {main && <Link className="quiet-link" to="/">Find another issue</Link>}
+                        <Link className="quiet-link" to="/settings">Change your languages or the level of help</Link>
+                    </p>
+                )}
+            </div>
+        </div>
     );
 }
