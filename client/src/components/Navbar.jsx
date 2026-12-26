@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { LogOut } from 'lucide-react';
+import { LogOut, Settings } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { lastFeedSearch } from '../utils/feedSearch';
 import { signedInBefore } from '../utils/signIn';
@@ -14,7 +14,7 @@ function AiMeter({ ai })
     return (
         <span className="ai-meter" data-low={low} title={`${left} of ${ai.limit} AI uses left today. Resets at midnight IST.`}>
             <span className="ai-meter-bar" aria-hidden="true"><span style={{ width: `${Math.min(1, left / ai.limit) * 100}%` }} /></span>
-            <span><strong>{left}</strong> AI<span className="long"> uses</span> left{low && <span className="long">, resets at midnight IST</span>}</span>
+            <span><strong>{left}</strong> AI<span className="long"> uses</span><span className="left"> left</span>{low && <span className="long">, resets at midnight IST</span>}</span>
         </span>
     );
 }
@@ -50,8 +50,12 @@ export default function Navbar()
                     {!loading && user && (
                         <>
                             {ready && ai && <AiMeter ai={ai} />}
-                            {user.avatarUrl && <img className="avatar" src={user.avatarUrl} alt="" width="28" height="28" />}
-                            <span className="user-name">{user.userName}</span>
+                            {ready && (
+                                <Link className="user-link" to="/settings" title="Settings" aria-label={`Settings for ${user.userName}`}>
+                                    {user.avatarUrl ? <img className="avatar" src={user.avatarUrl} alt="" width="28" height="28" /> : <Settings size={16} aria-hidden="true" />}
+                                    <span className="user-name">{user.userName}</span>
+                                </Link>
+                            )}
                             <button className="btn btn-ghost btn-icon" onClick={leave} title="Log out" aria-label="Log out">
                                 <LogOut size={16} />
                             </button>

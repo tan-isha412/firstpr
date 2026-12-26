@@ -38,6 +38,23 @@ const ALL = Object.values(FEED).flat();
 const STARS = { 'acme/storefront': 1240, 'docs-co/handbook': 45, 'pyfolk/clihelper': 310, 'someone/tiny-test-repo': 2, 'big-co/toolbox': 5200, 'small-co/parser': 60 };
 // Comments that make FirstPR flag an issue as asked for: #91 fresh, #12 three weeks old
 const CLAIMS = { 'acme/storefront#91': 1, 'docs-co/handbook#12': 21, 'big-co/toolbox#300': 1 };
+// What an author writes on GitHub: steps, a picture, a file link, a table, and HTML that must never run
+const ISSUE_BODY = `### What to change
+1. Open \`src/cart.js\`
+2. Fix the word
+
+<img width="300" alt="The badge" src="https://github.com/user-attachments/assets/badge" />
+![Tracker](https://pictures.example.com/x.png)
+
+Read [the guide](docs/guide.md). [Bad link](javascript:alert(1)) <img src=x onerror="document.title='broken'">
+
+| Now | Expected |
+|---|---|
+| 1 items | 1 item |
+
+${'More detail from the author. '.repeat(120)}
+
+The last line of the issue.`;
 const claimComment = (days) => ({ body: 'Hi, can I work on this?', createdAt: new Date(Date.now() - days * 86400e3).toISOString(), authorAssociation: 'NONE', author: { login: 'eager-dev' } });
 // Days since each repo last merged a pull request: storefront is active, handbook is quiet
 const LAST_MERGE = { 'acme/storefront': 2, 'docs-co/handbook': 300, 'pyfolk/clihelper': 50, 'someone/tiny-test-repo': 2, 'big-co/toolbox': 1, 'small-co/parser': 3 };
@@ -81,7 +98,7 @@ globalThis.fetch = async (input, init) =>
         const found = ALL.find(([r, n]) => r === m[1] && n === Number(m[2]));
         if (!found) return json({ message: 'Not Found' }, 404);
         const [repo, number, title, labels] = found;
-        return json({ id: issueId(repo, number), number, title, body: 'Steps to reproduce are in the first comment.', state: 'open',
+        return json({ id: issueId(repo, number), number, title, body: ISSUE_BODY, state: 'open',
             labels: labels.map((name) => ({ name })), assignees: [], html_url: `https://github.com/${repo}/issues/${number}` });
     }
     return json({ message: `fake GitHub has no route for ${url.pathname}` }, 404);
