@@ -630,7 +630,7 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 .coach-page .btn-secondary:hover:not(:disabled) { background: color-mix(in oklch, var(--ink) 5%, transparent); }
 .coach-page summary { padding: 5px 0; font-weight: 550; color: var(--ink-2); cursor: pointer; }
 .coach-page pre { margin: 0; padding: var(--s3) var(--s4); font-family: var(--font-code); font-size: var(--t-sm); line-height: 1.65; background: var(--sunken); border-radius: var(--r1); white-space: pre-wrap; overflow-wrap: anywhere; }
-.coach-page :is(.voice, .ticks, .tip, .say, .why, .msg-text, .issue-text, .coach-notice, h1) code { padding: 1px 5px; border-radius: 4px; background: color-mix(in oklch, currentColor 9%, transparent); overflow-wrap: anywhere; }
+.coach-page :is(.voice, .needs, .ticks, .tip, .say, .why, .msg-text, .issue-text, .coach-notice, h1) code { padding: 1px 5px; border-radius: 4px; background: color-mix(in oklch, currentColor 9%, transparent); overflow-wrap: anywhere; }
 .quiet-link { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: none; font-weight: 550; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }
 .quiet-link:hover { text-decoration-color: currentColor; }
 
@@ -688,7 +688,7 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 .coach-route [data-state='here'] .label { margin-top: 4px; font-weight: 700; color: var(--sky-ink); }
 
 /* paper: GitHub, and the reader's own work */
-.coach-cols { display: grid; grid-template-columns: minmax(0, 1fr) 356px; gap: 28px; align-items: start; max-width: var(--content); margin: 0 auto; padding: 10px var(--s5) 0; }
+.coach-cols { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 36vw, 400px); gap: 28px; align-items: start; max-width: var(--content); margin: 0 auto; padding: 10px var(--s5) 0; }
 .coach-page[data-stop='merged'] .coach-cols { grid-template-columns: minmax(0, 1fr); }
 .sheet { border-radius: 3px; background: var(--surface); box-shadow: var(--lift); }
 .pad { padding: 28px 32px 30px; }
@@ -778,6 +778,7 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 .coach {
   position: sticky; top: var(--s4); max-height: calc(100dvh - 32px); overflow: auto; padding: 22px;
   border-radius: 10px 10px 10px 3px; background: var(--coach); overflow-wrap: anywhere;
+  scrollbar-width: thin; scrollbar-color: var(--coach-line) transparent;
 }
 .coach-title { display: flex; align-items: center; justify-content: space-between; }
 .coach-title h2 { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-md); font-weight: 700; letter-spacing: 0; color: var(--coach-name); }
@@ -790,14 +791,35 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 .coach .btn-secondary:hover:not(:disabled) { border-color: var(--ink-3); background: var(--coach-field); }
 .coach .btn .cost { opacity: 0.85; }
 .coach pre { background: var(--coach-field); }
-.voice { margin-top: 9px; font: 400 var(--t-read)/1.62 var(--font-read); }
-.coach .difficulty { margin-top: var(--s3); }
-.coach .difficulty-scale span { background: var(--coach-line); }
-.coach .difficulty-scale span.on { background: var(--ink); }
-.coach .difficulty-reason { margin-top: var(--s1); font-size: 0.875rem; color: var(--ink-2); }
+.voice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: var(--s1); font: 400 var(--t-read)/1.6 var(--font-read); }
+p.voice { display: block; }
+.voice p { margin: 0; }
+.voice :is(ol, ul), ol.voice, .needs { padding-left: 1.4em; }
+.voice :is(ol, ul) { display: grid; gap: var(--s1); }
+ol.plan { gap: var(--s2); }
+.needs { display: grid; gap: var(--s1); margin-top: 6px; font: 400 var(--t-read)/1.55 var(--font-read); }
+.needs strong { font-weight: 650; }
+:is(.needs, .voice) li::marker { color: var(--ink-2); font-family: var(--font-ui); font-size: 0.9em; }
+/* the explanation: a wide card above the issue while the reader has to understand it, a closed part of the strip after that */
+.coach-explains { margin-bottom: 20px; padding: 26px 32px 28px; border-radius: 10px 10px 10px 3px; background: var(--coach); overflow-wrap: anywhere; }
+.coach .coach-explains { margin: 18px 0 0; padding: var(--s4) 0 0; border-radius: 0; }
+.coach-explains > h2 { display: flex; align-items: center; gap: var(--s2); font-size: var(--t-md); font-weight: 700; letter-spacing: 0; color: var(--coach-name); }
+.coach-explains > .btn { margin-top: 16px; }
+.coach-explains .meta { margin-top: 20px; color: var(--ink-2); }
+.coach-explains .btn-secondary { margin-top: 12px; border-color: var(--coach-line); background: var(--coach-field); }
+.explanation { max-width: 62ch; }
+.explanation section, .coach .explanation section { margin-top: 20px; padding: 0; border: 0; }
+.coach-explains .explanation section:first-child { margin-top: 14px; }
+.explanation h3 { font: 650 1rem/1.4 var(--font-ui); letter-spacing: 0; color: var(--ink); }
+.coach .explanation :is(.voice, .needs) { font-size: 1rem; }
+.why-title { display: flex; align-items: center; gap: 10px; }
+:is(.coach, .coach-explains) .difficulty-scale span { background: var(--coach-line); }
+:is(.coach, .coach-explains) .difficulty-scale span.on { background: var(--ink); }
 .hint { margin-top: var(--s3); }
-.hint h4 { font-size: 0.875rem; }
-.hint .voice { margin-top: 3px; }
+.hint h4 { font-size: var(--t-md); }
+.coach :is(.old-hint, .again) { margin-top: 6px; }
+.coach :is(.old-hint, .again) summary { padding: 8px 0; }
+.coach .again { margin-top: 18px; padding-top: var(--s2); border-top: 1px solid var(--coach-line); }
 .hint[data-new='true'] { animation: hint-in 500ms var(--ease-out); }
 @keyframes hint-in { from { opacity: 0; transform: translateY(-8px); } }
 .coach > details { margin-top: 18px; padding-top: var(--s2); border-top: 1px solid var(--coach-line); }
@@ -812,7 +834,10 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 .msg-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font-size: var(--t-xs); font-weight: 650; color: var(--ink-2); }
 .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg-user .msg-text { font-weight: 600; }
-.msg-model .msg-text { line-height: 1.6; }
+.msg-model .msg-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; line-height: 1.6; white-space: normal; }
+.msg-model .msg-text p { margin: 0; white-space: pre-line; }
+.msg-text :is(ol, ul) { display: grid; gap: var(--s2); padding-left: 1.4em; }
+.msg-text li ul { margin-top: var(--s1); gap: var(--s1); }
 .provenance { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
 .msg-note { display: flex; gap: 6px; align-items: flex-start; font-size: var(--t-sm); color: var(--ink-2); }
 .msg-note svg { flex: none; margin-top: 3px; }
@@ -848,7 +873,8 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
   .coach-page :is(.say, .step-back) .quiet-link { min-height: 0; padding-block: 12px; margin-block: -12px; }     /* inside a sentence: the touch area grows, the margin keeps the line as it was */
   .coach-page textarea { font-size: 1rem; }      /* an iPhone zooms the page for smaller text */
   .ticks label { min-height: 44px; }
-  .coach { position: static; max-height: none; }
+  .coach { position: static; max-height: none; padding-inline: 16px; }
+  .coach-explains { padding: 20px 16px 22px; }
   .coach[data-sheet='true'] {
     display: none; position: fixed; inset: auto 0 0; z-index: 25; max-height: 84dvh; overscroll-behavior: contain;
     border-radius: 10px 10px 0 0; box-shadow: 0 -10px 50px oklch(0 0 0 / 0.4);

@@ -3,7 +3,7 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { Check, Footprints } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
-import CoachPanel from '../components/CoachPanel';
+import CoachPanel, { ExplainCard } from '../components/CoachPanel';
 import CoachSky, { Hills } from '../components/CoachSky';
 import { GitHubIssue, Merged, Review, StatusNotice, Tasks } from '../components/CoachTasks';
 import SignInCheck from '../components/SignInCheck';
@@ -213,6 +213,7 @@ function Coach({ id })
     const syncing = { ...sync, ignored, run: checkGitHub, accept: () => change({ [notMine(ignored)]: false }) };
     const work = (
         <div key="work" className="work" inert={covered}>
+            {step === 'new' && <ExplainCard issue={issue} canGround={code.status === 'ready'} explain={{ run: explain, busy: explaining, error: explainError }} noUses={(ai?.left ?? Infinity) < 1} titleRef={coachTitle} />}
             {step === 'new' && (
                 <div className="sheet">
                     <StatusNotice check={check} />
@@ -243,7 +244,7 @@ function Coach({ id })
         </div>
     );
     const panel = step !== 'merged' && (
-        <CoachPanel key="coach" id={id} data={data} step={step} code={code} left={ai?.left ?? Infinity} titleRef={coachTitle}
+        <CoachPanel key="coach" id={id} data={data} step={step} code={code} left={ai?.left ?? Infinity} titleRef={step === 'new' ? undefined : coachTitle}
             explain={{ run: explain, busy: explaining, error: explainError }}
             hint={{ next: getNextHint, busy: hintLoading, error: hintError, encouragement, latest: newHint, ref: newHintRef }}
             sheet={sheet} open={coachOpen} onClose={() => setCoachOpen(false)} closeRef={closeRef} />
@@ -253,8 +254,7 @@ function Coach({ id })
             <CoachSky issue={issue} stop={STOP[step]} check={check} pr={pr} checkedAt={data.lastSyncedAt} inert={covered} />
             <p className="visually-hidden" role="status">{announce}</p>
             {covered && <div className="coach-backdrop" onClick={() => setCoachOpen(false)} />}
-            {/* On a phone, the explanation comes before a new issue. The keys keep the chat when the order changes. */}
-            <div className="coach-cols">{phone && step === 'new' ? [panel, work] : [work, panel]}</div>
+            <div className="coach-cols">{[work, panel]}</div>
         </div>
     );
 }
