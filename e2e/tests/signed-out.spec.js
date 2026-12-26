@@ -87,6 +87,15 @@ test('signed in: a project with many issues shows two, says how many there are, 
     await expect(big).toContainText('2 of 14 issues shown');                     // counts only what matches the filters
 });
 
+test('signed out: the first screen leads to the issues and to every step', async ({ page }) =>
+{
+    await page.goto('/');
+    await expect(page.getByRole('list', { name: 'How it works' }).getByRole('link')).toHaveCount(5);
+    await page.getByRole('link', { name: 'See a few issues' }).click();
+    await expect(page.getByRole('heading', { name: 'Find an issue worth your time' })).toBeInViewport();
+    await expect(page.getByRole('link', { name: 'Sign in to see all issues' })).toHaveAttribute('href', '/api/auth/github');
+});
+
 test('the privacy page is linked from the footer', async ({ page }) =>
 {
     await page.goto('/');

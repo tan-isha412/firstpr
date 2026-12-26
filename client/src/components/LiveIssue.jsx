@@ -16,7 +16,7 @@ export default function LiveIssue({ issue })
                 <a className="issue-title" href={issue.url} target="_blank" rel="noopener noreferrer">
                     {issue.title.replaceAll('`', '')} <span className="gh-number">#{issue.number}</span><ArrowUpRight size={15} aria-hidden="true" />
                 </a>
-                <p className="gh-state"><span className="gh-repo">{issue.repo}</span><GitHubLabels labels={issue.labels} /></p>
+                <p className="gh-state"><span className="gh-repo">{issue.repo}</span><GitHubLabels labels={issue.labels.filter((l) => !/^good[ -]first[ -]issue$/i.test(l))} /></p>
                 <div className="issue-meta">
                     {issue.stars != null && <span><Star size={14} aria-hidden="true" /> {compact(issue.stars)} stars</span>}
                     {issue.activity && <RepoActivity activity={issue.activity} />}
