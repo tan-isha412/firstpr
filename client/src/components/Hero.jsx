@@ -1,10 +1,10 @@
-import { Lock } from 'lucide-react';
-import { LANGUAGES } from '../constants';
+import { ArrowDown, Lock } from 'lucide-react';
 import { SignInButton } from './Brand';
 import IssuePaper from './IssuePaper';
 import Pen from './Pen';
 
-const names = LANGUAGES.map((l) => l.label);
+// All five stops at once, for people who don't scroll
+const STOPS = ['Find', 'Understand', 'Ask', 'Get unstuck', 'Merge'];
 
 export default function Hero()
 {
@@ -13,9 +13,14 @@ export default function Hero()
             <div>
                 <h1 id="hero-title"><span>Your first</span> <span>pull request,</span> <span data-pen="word">coached.</span></h1>
                 <p className="hero-sub">Find a real beginner issue. An AI coach explains it and gives hints. You write the fix.</p>
-                <SignInButton size="lg" />
+                <div className="hero-actions">
+                    <SignInButton size="lg" />
+                    <a className="hero-look" href="#stop-1">See a few issues <ArrowDown size={16} aria-hidden="true" /></a>
+                </div>
                 <p className="hero-note"><Lock size={14} aria-hidden="true" /> Free. FirstPR only reads your public GitHub profile.</p>
-                <p className="hero-langs">Issues in {names.slice(0, -1).join(', ')} and {names.at(-1)}.</p>
+                <ol className="hero-route" aria-label="How it works">
+                    {STOPS.map((s, i) => <li key={s}><a href={`#stop-${i + 1}`}><span aria-hidden="true">{i + 1}</span>{s}</a></li>)}
+                </ol>
             </div>
             <IssuePaper />
             <Pen />
