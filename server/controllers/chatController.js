@@ -6,6 +6,7 @@ const { streamChat } = require('../services/llmService');
 const { findUsableIndex, findRelevantChunks, getRepoDocs, getKnownPaths, markUsed } = require('../services/indexService');
 const { buildChatContents } = require('../prompts/chat');
 const { findUnverifiedPaths } = require('../utils/citations');
+const { unknownCommands } = require('../utils/plainLanguage');
 
 const MAX_CHAT = 40;                                             // messages kept per issue (20 questions + answers)
 const CHAT_TIMEOUT_MS = Number(process.env.CHAT_TIMEOUT_MS) || 60000;
@@ -16,7 +17,7 @@ const FENCE = '```';
 //   { type: 'start', grounded }          retrieval is done, the answer is coming
 //   { type: 'token', text }              the next piece of the answer
 //   { type: 'stopped', reason: 'code' }  the answer began a code block, so it was cut there
-//   { type: 'done', grounded, stopped, unverified }   finished; unverified = file paths not found in the repo
+//   { type: 'done', grounded, stopped, unverified }   finished; unverified = file paths and commands that nothing we read names
 //   { type: 'error', message }           it failed (the AI use is refunded if nothing was sent)
 async function askAboutIssue(req, res)
 {
@@ -129,8 +130,9 @@ async function askAboutIssue(req, res)
     }
 
     const issueText = `${c.issue.title}\n${c.issue.body || ''}`;
+    const shown = contents.at(-1).parts[0].text;                 // everything the AI was given for this question
     if (errorMessage) send({ type: 'error', message: errorMessage });
-    else send({ type: 'done', grounded, stopped, unverified: answer ? findUnverifiedPaths(answer, knownPaths, issueText) : [], refunded: !answer });
+    else send({ type: 'done', grounded, stopped, unverified: answer ? [...findUnverifiedPaths(answer, knownPaths, issueText), ...unknownCommands(answer, shown)] : [], refunded: !answer });
     if (open()) res.end();
 }
 
