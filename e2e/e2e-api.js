@@ -164,16 +164,20 @@ wrapper.post('/__e2e/demo', async (req, res) =>
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     const u = await db.collection('users').insertOne({ githubID: 'e2e-demo', userName: 'ananya-dev', avatarUrl: '', languages: ['javascript', 'python'], skillLevel: 'Beginner', onBoarded: true, aiUsage: { day: today, count: 6 }, createdAt: now, updatedAt: now });
     const grounded = {
-        summary: 'Searching for "Apple" finds nothing when the product is stored as "apple". The search compares the query and the product names exactly, including capital letters. The fix is to compare them in the same case, in the one function that does the matching.',
-        difficulty: 'easy', difficultyReason: 'The change is in one function, and `tests/search.test.js` already covers it.', skillsNeeded: ['JavaScript', 'String methods', 'Jest'],
-        firstSteps: ['Run `npm install` and `npm test` to see the current tests pass.', 'Read `matchesQuery` in `src/lib/search.js`; it decides whether a product matches.', 'Add a failing test for a mixed-case query in `tests/search.test.js`, then make it pass.'],
+        hardWords: [{ word: 'Case-sensitive', meaning: 'big and small letters are not the same' }, { word: 'Query', meaning: 'the words that somebody types in the search box' }],
+        whatHappens: 'The shop has a search box. If you type "Apple", it finds nothing. The product is saved as "apple", with a small letter.',
+        whatIsWanted: 'Search must find the product with big or small letters.', parts: [],
+        summary: 'The search finds nothing for "Apple", because the product is saved as "apple". Search must find it with big or small letters.',
+        difficulty: 'easy', difficultyReason: 'You change only one function. But you must also write a new test.',
+        skills: [{ name: 'JavaScript', meaning: 'the language of this project' }, { name: 'Jest', meaning: 'the tool that runs the tests' }], skillsNeeded: ['JavaScript', 'Jest'],
+        firstSteps: ['Run `npm install` and `npm test` to see the current tests pass.', 'Read `matchesQuery` in `src/lib/search.js`. It decides if a product matches.', 'Write a test in `tests/search.test.js` that searches for "Apple".'],
         mentionedFiles: [], questionsToAskMaintainer: ['Should accents be ignored too, so "cafe" finds "Café"?'],
         warnings: ['Someone asked about this issue 3 weeks ago but has not opened a pull request. Comment on the issue before you start.'],
         filesToLookAt: [{ path: 'src/lib/search.js', reason: 'matchesQuery compares the query and the product name here.' }, { path: 'tests/search.test.js', reason: 'Where the new test goes.' }] };
     const mk = (n, repo, title, extra = {}) => ({ _id: new mongoose.Types.ObjectId(), githubIssueID: String(70000 + n), repo, number: n, title, body: 'Steps are in the thread.', url: `https://github.com/${repo}/issues/${n}`, labels: ['good first issue'], state: 'open', createdAt: now, updatedAt: now, ...extra });
     const issues = [
-        mk(214, 'acme/storefront', 'Product search is case-sensitive, so "Apple" finds nothing', { explanation: grounded, difficulty: 'easy', explanationMeta: { grounded: true, commitSha: 'c0ffee1a2b3c', promptVersion: 2, explainedAt: ago(20) } }),
-        mk(88, 'acme/storefront', 'Cart badge says "1 items" instead of "1 item"'),
+        mk(214, 'acme/storefront', 'Product search is case-sensitive, so "Apple" finds nothing', { explanation: grounded, difficulty: 'easy', explanationMeta: { grounded: true, commitSha: 'c0ffee1a2b3c', promptVersion: 3, explainedAt: ago(20) } }),
+        mk(88, 'acme/storefront', 'Cart badge says "1 items" instead of "1 item"', { body: 'The badge on the cart says "1 items" when the cart has one product.\n\n**Expected:** "1 item" for one product, and "items" for two or more.\n\nThe text is made in `src/cart.js`.', explanation: EXPLANATION, difficulty: 'easy', explanationMeta: { grounded: true, commitSha: 'c0ffee1a2b3c', promptVersion: 3, explainedAt: ago(4) } }),
         mk(1203, 'pyfolk/clihelper', 'Help text for a hidden option still appears in the usage line'),
         mk(57, 'docs-co/handbook', 'Add a page for the `jq` command'),
         mk(342, 'timekit/timekit', 'formatDistance returns "less than a minute" for negative durations'),
@@ -181,9 +185,9 @@ wrapper.post('/__e2e/demo', async (req, res) =>
     await db.collection('issues').insertMany(issues);
     const c = (i, status, extra = {}) => ({ _id: new mongoose.Types.ObjectId(), user: u.insertedId, issue: issues[i]._id, status, hintLevel: 0, hints: [], chat: [], relevantFiles: [], createdAt: ago(30 + i * 20), updatedAt: ago(i), ...extra });
     const cards = [
-        c(0, 'working', { hintLevel: 1, hints: [{ level: 1, text: 'Think about what the two strings look like just before they are compared. Could you make them look the same first?', createdAt: ago(5) }],
+        c(0, 'working', { hintLevel: 1, hints: [{ level: 1, text: 'Look at `src/lib/search.js`. This is where the search compares two words.', createdAt: ago(5) }],
             relevantFiles: [{ path: 'src/lib/search.js', startLine: 1, endLine: 60, score: 0.81 }, { path: 'tests/search.test.js', startLine: 41, endLine: 100, score: 0.74 }, { path: 'src/components/SearchBox.jsx', startLine: 1, endLine: 48, score: 0.66 }], filesCommitSha: 'c0ffee1a2b3c',
-            chat: [{ role: 'user', text: 'How do I run only the search tests?', at: ago(3) }, { role: 'model', text: 'Run `npm test -- search` from the project folder. Jest runs only the test files whose name contains "search", which here is `tests/search.test.js`.', grounded: true, at: ago(3) }] }),
+            chat: [{ role: 'user', text: 'How do I run only the search tests?', at: ago(3) }, { role: 'model', text: 'You can run one test file by its name.\n\n1. Open the project folder in your terminal.\n2. Run `npm test -- search`. Jest then runs only `tests/search.test.js`.', grounded: true, at: ago(3) }] }),
         c(1, 'saved'),
         c(2, 'pr_opened', { pr: { url: 'https://github.com/pyfolk/clihelper/pull/2790', number: 2790, repo: 'pyfolk/clihelper', state: 'open' }, lastSyncedAt: ago(1) }),
         c(3, 'merged', { pr: { url: 'https://github.com/docs-co/handbook/pull/150', number: 150, repo: 'docs-co/handbook', state: 'merged' } }),
@@ -192,7 +196,7 @@ wrapper.post('/__e2e/demo', async (req, res) =>
     await db.collection('contributions').insertMany(cards);
     await db.collection('repoindexes').insertOne({ repo: 'acme/storefront', status: 'ready', commitSha: 'c0ffee1a2b3c', fileCount: 24, chunkCount: 61, source: 'user', attempts: 0, lastCheckedAt: now, docs: { readme: '# Storefront', contributing: '', commitSha: 'c0ffee1a2b3c' }, createdAt: now, updatedAt: now });
     await db.collection('codechunks').insertOne({ repo: 'acme/storefront', path: 'src/lib/search.js', startLine: 1, endLine: 60, text: '// File: src/lib/search.js', embedding: Array.from({ length: 768 }, (_, i) => Math.sin(i)) });
-    res.json({ token: jwt.sign({ sub: String(u.insertedId) }, process.env.JWT_SECRET, { expiresIn: '1h' }), coachId: String(cards[0]._id) });
+    res.json({ token: jwt.sign({ sub: String(u.insertedId) }, process.env.JWT_SECRET, { expiresIn: '1h' }), coachId: String(cards[0]._id), newId: String(cards[1]._id) });
 });
 wrapper.use(app);
 
