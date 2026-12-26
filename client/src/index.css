@@ -1006,8 +1006,11 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
   .nav-right { gap: var(--s1); }
   .user-link { justify-content: center; min-width: 44px; }
 }
-@media (max-width: 400px) { .ai-meter .left { display: none; } }
-@media (max-width: 374px) { .brand:has(+ .nav-links) { display: none; } }     /* Issues goes to the same page */
+@media (max-width: 420px) { .ai-meter .left { display: none; } }
+@media (max-width: 389px) {
+  .brand:has(+ .nav-links) { display: none; }           /* Issues goes to the same page */
+  .navbar-inner:has(.nav-links) { padding-inline: var(--s2); }      /* the links have their own 8px, so they start where the page's text starts */
+}
 
 /* fingers: every control is at least 44px high */
 @media (pointer: coarse) {
