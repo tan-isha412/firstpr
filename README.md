@@ -1,140 +1,216 @@
-﻿# FirstPR
+# FirstPR
 
-An AI coach that takes beginners from a good first issue to a merged pull request, while they write every line themselves.
+**An AI coach that helps you make your first open-source contribution. You write every line yourself.**
 
-**Live:** https://firstpr-peach.vercel.app · sign in with GitHub, no permissions asked
+[Open FirstPR](https://firstpr-peach.vercel.app) and sign in with GitHub. It asks for no extra permissions.
 
-![The Coach page: an issue explained from the repository's code, your route from saved to merged, and where to look first](docs/screenshots/coach.png)
+![The Coach page: the status of the issue on GitHub, your route from saved to merged, and an explanation in simple words](docs/screenshots/coach.png)
 
-## What it does
+## Why it exists
 
-Most "good first issues" are already taken, vague, or written for people who know the codebase. FirstPR helps with each step:
+Many projects mark easy tasks as "good first issue". But for a beginner, these tasks are often not easy. Somebody has already taken the issue, or the text is written for people who know the project.
 
-| Step | What FirstPR does |
+FirstPR finds issues that are still free, explains them in simple words, and helps when you are stuck. It never writes the fix.
+
+## How it helps
+
+| Step | What you get |
 |---|---|
-| **Find** | A feed of open good first issues in the languages you read, without an assignee or a linked PR, updated in the last 30 days. Grouped by project: active maintainers first, two issues each, and a button for all the others |
-| **Understand** | Explains the issue in plain English: what's asked, how hard it is, first steps, files to read, questions for the maintainer. When the repo has been read, the explanation is grounded in its actual code and docs |
-| **Ask** | A chat about the issue. Answers stream in word by word and use the repo's code. It explains and points, but it won't write the fix |
-| **Get unstuck** | A 3-step hint ladder: a nudge, then a direction, then a specific pointer. Never the solution |
-| **Merge** | All your issues on one trail, with the next step for each. FirstPR finds your PR on GitHub by itself and follows it until it's merged |
+| **1. Find** | Open issues in JavaScript, TypeScript, Python, Java and Go. Nobody is assigned, no pull request is linked, and each one was active in the last 30 days. Projects with active maintainers come first. |
+| **2. Understand** | The coach explains what happens now, what the author wants, how hard it is, and which words you need to know. The page also checks on GitHub if the issue is still free. |
+| **3. Fix** | One task at a time: tell the maintainer, write the fix, open the pull request. If you are stuck, there are three hints: where to look, what to look for, and a short plan without code. You can also ask your own questions. |
+| **4. Review** | FirstPR finds your pull request on GitHub and shows what to do while the maintainer reads it. |
+| **5. Merged** | Your fix is in the project. **My issues** shows all your issues and the next step for each one. |
 
 | | |
 |---|---|
-| ![Hints and chat, dark mode](docs/screenshots/hints-chat-dark.png) | ![My issues](docs/screenshots/board.png) |
-| ![Landing page and feed](docs/screenshots/landing.png) | ![Coach page on a phone](docs/screenshots/phone.png) |
+| ![Hints and chat in dark mode](docs/screenshots/hints-chat-dark.png) | ![My issues: every issue with its next step](docs/screenshots/board.png) |
+| ![The landing page](docs/screenshots/landing.png) | ![The Coach page on a phone](docs/screenshots/phone.png) |
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    B[Browser<br/>React + Vite] -->|"/api/*"| V[Vercel<br/>static site + rewrite]
-    V -->|HTTPS| N[Nginx on EC2<br/>ap-south-1]
+    B[Browser<br/>React + Vite] -->|"/api/*"| V[Vercel<br/>website + rewrite]
+    V -->|HTTPS| N[Nginx on EC2<br/>Mumbai]
     N --> API[API container<br/>Express]
-    API --> DB[(MongoDB Atlas<br/>users, issues, queue,<br/>code chunks + vectors)]
-    W[Worker container<br/>indexing jobs] --> DB
-    API -->|explain, hints, chat| G[Gemini]
-    API -->|feed, issues, PRs| GH[GitHub API]
+    API --> DB[(MongoDB Atlas<br/>users, issues, queue,<br/>code + vectors)]
+    W[Worker container<br/>reads repositories] --> DB
+    API -->|explanations, hints, chat| G[Gemini]
+    API -->|issues, pull requests| GH[GitHub API]
     W -->|embeddings| G
-    W -->|repo files| GH
+    W -->|code files| GH
 ```
 
-**The API and the worker never call each other.** The API writes an indexing job into MongoDB and answers at once. The worker takes jobs one at a time and writes back `ready`. They share one Docker image and differ only in their start command.
+The API and the worker never call each other. The API puts a job in MongoDB and answers at once. The worker takes one job at a time. Both use the same Docker image with a different start command.
 
-### Reading a repository (RAG)
+### The coach's language
 
-1. **Queue:** "Find the files" writes a `queued` ticket (`RepoIndex`). The worker claims the oldest one with a single atomic `findOneAndUpdate`, so two workers can never take the same job.
-2. **Lease:** while working, the worker extends `lockedUntil` every 2 minutes. If it crashes, the lease runs out and the job is picked up again. On a normal `docker stop` it puts the job back at once. Failed jobs retry after 2 and then 4 minutes, and give up after 3 tries.
-3. **Chunks:** up to 150 code files, cut into 60-line pieces with a 10-line overlap. Each piece is embedded with `gemini-embedding-001` (768 dimensions) and stored with its path and line numbers. Batches are paced to stay under the embedding rate limit.
-4. **Search:** the issue text is embedded as a code query, then compared with every chunk (cosine similarity). At most 2 chunks are kept per file, so the top results cover several files. An optional hybrid mode adds BM25 keyword search and merges both lists with Reciprocal Rank Fusion. It can run in Atlas Vector Search or in the API.
-5. **Grounding:** the top chunks plus the README and CONTRIBUTING go into the explain prompt. Every file path in the answer is checked against the repo's real files, so a path the model invented is dropped before the user sees it.
-6. **Freshness:** once a day the worker compares each repo's latest commit with the indexed one. A changed repo is re-read in the background, and the old index keeps serving users until the new one is ready.
-7. **Pre-indexing:** `scripts/preindex.js` queues the ~20 repos that show up most in the feeds, so most users never wait.
+Every explanation, hint and answer follows [one set of writing rules](server/prompts/language.js): 15 words in a sentence, everyday words, and a simple meaning for each technical word.
 
-Explanations are cached per issue and per commit, so the first person to open an issue pays for it and everyone after gets it free.
+The server [checks each explanation and hint](server/utils/plainLanguage.js) before a student sees it. If the sentences are too long or the words too formal, Gemini gets one more try. It also gets one more try if it names a command that it was never shown. A step that still has such a command is left out.
 
-### Limits that keep it cheap
+### Reading a project's code
 
-- **20 AI uses per user per day.** Explain, a hint, or a chat question costs 1 each, and reading a new repo costs 5. Finding the files for an issue is free: it runs when the page opens, once per repo version, with its own limit of 30 new searches per user per day. The counter is updated with one atomic query, so 40 parallel requests can't overspend it (there's a test for this). If Gemini fails, the use is given back. A read that fails for good gives its 5 back once, also when it fails on a later day, and nobody pays for the same repo twice.
-- **Per-user rate limits** on AI routes, with a general limit on the rest.
-- Deleting your account keeps today's counter until midnight, so delete-and-sign-up-again doesn't reset it.
+The coach can explain an issue from its text alone. With **Read the code**, it also uses the project's real code.
 
-## Measured, not guessed
+1. The worker reads up to 150 files and cuts them into pieces of 60 lines.
+2. Each piece becomes a vector, a list of numbers that stands for its meaning.
+3. For each issue or question, FirstPR finds the pieces that match best and gives them to Gemini, together with the README and CONTRIBUTING files.
+4. FirstPR checks the files that Gemini suggests. A file that does not exist in the project is dropped.
 
-**Retrieval, recall@5** on real merged PRs (gio-del/library, 4 issues, 15 changed files):
+<details>
+<summary><b>More about the worker and the search</b></summary>
 
-| Query type | Files found in top 5 |
-|---|---|
-| `RETRIEVAL_QUERY` | 10 / 15 (67%) |
-| `CODE_RETRIEVAL_QUERY` (used) | 11 / 15 (73%) |
+- **Queue:** a job is one MongoDB document (`RepoIndex`). The worker claims it with one atomic `findOneAndUpdate`, so two workers can never take the same job.
+- **Lease:** a job is locked for 15 minutes, and the worker renews the lock every 2 minutes. If the worker crashes, the lock runs out and the job starts again. On `docker stop`, the job goes back to the queue at once.
+- **Retries:** a failed job is tried again after 2 and then 4 minutes, or later if GitHub asks for that. After 3 tries it fails, and the user gets the AI uses back.
+- **Pieces:** 60 lines with an overlap of 10 lines, embedded with `gemini-embedding-001` in 768 dimensions.
+- **Search:** cosine similarity, with at most 2 pieces from each file. `SEARCH_MODE=hybrid` adds BM25 keyword search and merges both lists with Reciprocal Rank Fusion. `ATLAS_SEARCH=on` moves the search to Atlas Vector Search.
+- **Updates:** once a day, the worker checks the projects that somebody used in the last 7 days. If the code changed, it reads it again. The old version stays in use until the new one is ready.
+- **Prepared projects:** `server/scripts/preindex.js` queues the 20 projects that appear most in the feed.
 
-**Grounded vs. plain explanations** (same 4 issues, `gemini-3.1-flash-lite`):
+</details>
 
-| | Plain (v1) | Grounded in code (v2) |
+### Limits
+
+FirstPR runs on Gemini's free tier, so AI use has limits.
+
+- **Each user has 20 AI uses a day.** An explanation, a hint or a question costs 1. Reading a project's code costs 5.
+- **All users together have 400 AI uses a day.**
+- **If the AI fails, you get the use back.**
+- **Explanations are shared.** The first person who opens an issue uses 1 AI use. For everybody after that, the explanation is free.
+
+The counter changes in one atomic step. A test sends 40 requests at the same time and checks that nobody can go over the limit.
+
+## Measurements
+
+These samples are small. They show a direction and are not a benchmark.
+
+**Does the language get simpler?** We compared the main part of the explanations, all from `gemini-3.1-flash-lite`. The old rules had 9 real issues and the new rules had 10. Five issues were in both groups.
+
+| | Old rules | New rules |
 |---|---|---|
-| Files that the real PR changed, named in the explanation | 9 / 15 | 11 / 15 |
+| Average words in a sentence | 19.9 | 10.5 |
+| Sentences with more than 15 words | 22 of 30 | 2 of 102 |
+
+**Does reading the code help?** We compared the explanations of 4 real issues with the pull requests that fixed them. This was before the new language rules.
+
+| | Text of the issue only | With the code |
+|---|---|---|
+| Changed files that the explanation named | 9 of 15 | 11 of 15 |
 | Invented file paths | 1 | 0 |
-| Prompt tokens per explanation | ~1.7k | ~9.4k (cached per issue) |
+| Input tokens for one explanation | about 1,700 | about 9,400 |
 
-These are small samples (4 issues each), so they show the direction rather than a benchmark. The scripts are in `server/scripts/` (`evalRag.js`, `evalSearch.js`), so the numbers can be re-run.
+**Does the search find the right files?** Files from the real pull requests that appear in the first 5 results (4 issues of `gio-del/library`):
 
-## Key decisions
-
-| Decision | Why |
+| Type of query | Files found |
 |---|---|
-| MongoDB as the job queue, not SQS or Redis | Already there and free. One worker doesn't need more. The design splits cleanly if it ever does, since the API and worker only share the database. |
-| Vectors in MongoDB, search in the API by default | A few hundred chunks per repo are fast to compare in memory. Atlas Vector Search is ready behind `ATLAS_SEARCH=on` for when it isn't. |
-| Hints, not answers | The goal is a person who can contribute, not a merged PR. The prompts refuse to write the fix, and the chat says so when asked. |
-| Server-Sent Events for chat | One-way streaming over plain HTTP, through Nginx and Vercel, with no WebSocket server. |
-| Sign in with no GitHub scope | FirstPR only needs the public profile. It never sees email, private repos, or a token after sign-in. |
-| One t3.micro + Vercel | About ₹1,000 a month, covered by AWS credits. Everything is in containers, so moving is easy. |
+| `RETRIEVAL_QUERY` | 10 of 15 |
+| `CODE_RETRIEVAL_QUERY` (used) | 11 of 15 |
 
-## Tests
+The scripts for the last two are `evalRag.js` and `evalSearch.js` in [server/scripts](server/scripts).
 
-| Suite | What | Count |
-|---|---|---|
-| `server/tests` | API, quota under 40 parallel requests, two workers racing for one job, retries and leases, search and RRF, citations, account deletion | 55 |
-| `e2e/tests` | The production build and the real API in a browser, with fake Gemini and GitHub: feed, save, board, onboarding, explain + hint + chat, privacy, logout and account switch, repo activity, 404, a hung API | 12 |
-| `scripts/smoke-test.sh` | Runs against the Docker build and against production after a deploy | 17 |
+## Why it is built this way
 
-CI (GitHub Actions) runs: server tests → client lint and build → browser tests → Docker smoke test → publish the image to GHCR → deploy to EC2 through SSM, once the AWS role is set up (no SSH keys, and GitHub OIDC instead of stored AWS keys).
-
-```powershell
-cd server; npm test           # needs MongoDB on localhost:27017
-cd e2e; npm test              # uses the Edge that comes with Windows
-cd e2e; npm run screenshots   # retakes docs/screenshots and client/public/og.png
-```
+| Decision | Reason |
+|---|---|
+| Hints, not answers | The goal is a person who can contribute, not only a merged pull request. |
+| Sign-in without extra permissions | FirstPR needs only your public profile. It cannot see your email or private repositories. |
+| MongoDB as the job queue | It was already there, and one worker does not need more. |
+| Vector search inside the API | A project has only a few hundred pieces, so comparing them in memory is fast. |
+| Server-Sent Events for the chat | The text goes only one way. It works over plain HTTP, without a WebSocket server. |
+| One small server and Vercel | It costs about ₹1,000 a month, paid with AWS credits. |
 
 ## Run it locally
 
-You need Node 24, Docker, a [GitHub OAuth app](https://github.com/settings/developers) (callback `http://localhost:5000/api/auth/github/callback`) and a [Gemini API key](https://aistudio.google.com/apikey).
+You need:
 
-```powershell
-copy server\.env.example server\.env    # then fill it in
-docker compose up --build               # API on :5000, worker, MongoDB on :27017
-cd client; npm install; npm run dev     # http://localhost:5173
+- Node 24 and Docker
+- a [GitHub OAuth app](https://github.com/settings/developers) with the callback `http://localhost:5000/api/auth/github/callback`
+- a [Gemini API key](https://aistudio.google.com/apikey)
+
+**1. Make the settings file**, then fill it in:
+
+```bash
+cp server/.env.example server/.env
 ```
 
-| Variable | |
-|---|---|
-| `MONGO_URI` | MongoDB connection string |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini key and the model for explain, hints and chat |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL` | The OAuth app |
-| `JWT_SECRET` | At least 32 random characters |
-| `CLIENT_URL` | Where to send users after sign-in |
-| `GITHUB_API_TOKEN` | Optional. A read-only token raises GitHub's limit from 60 to 5,000 requests an hour |
-| `AI_DAILY_LIMIT` | Optional, default 20 |
-| `AI_SITE_DAILY_LIMIT` | Optional, default 400: AI uses per day for everyone together, kept below Flash-Lite's free 500 requests a day |
-| `USD_INR` | Optional, default 85: only for the paid-tier ₹ estimate in `scripts/usage.js` |
-| `MAX_STORED_CHUNKS` | Optional, default 20000 (about 245 MB): above it, the code of the least-used repos is removed so the free Atlas cluster never fills up |
-| `EMBED_INDEX_DAILY_LIMIT` | Optional, default 500: embedding requests a day (Gemini's day, from midnight in California) the worker may use to read repos; the rest of the free 1,000 stay for users' searches |
-| `SEARCH_MODE`, `ATLAS_SEARCH` | Optional: `hybrid` adds keyword search, `on` uses Atlas Vector Search |
+**2. Start the API, the worker and MongoDB:**
 
-Deploying is described in [deploy/README.md](deploy/README.md).
+```bash
+docker compose up --build
+```
+
+**3. Start the website** in a second terminal:
+
+```bash
+cd client
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173. For this, `CLIENT_URL` in `server/.env` must be `http://localhost:5173`.
+
+| Setting | What it is |
+|---|---|
+| `MONGO_URI` | The MongoDB address. Docker Compose sets it for you. |
+| `GEMINI_API_KEY` | Your Gemini key |
+| `GEMINI_MODEL` | The model for explanations, hints and chat, for example `gemini-3.5-flash-lite` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_CALLBACK_URL` | From your GitHub OAuth app |
+| `JWT_SECRET` | At least 32 random characters |
+| `CLIENT_URL` | The address of the website, where users go after sign-in |
+
+<details>
+<summary><b>Optional settings</b></summary>
+
+| Setting | Default | What it does |
+|---|---|---|
+| `GITHUB_API_TOKEN` | none | A read-only token. GitHub then allows 5,000 requests an hour instead of 60. |
+| `AI_DAILY_LIMIT` | 20 | AI uses a day for each user |
+| `AI_SITE_DAILY_LIMIT` | 400 | AI uses a day for all users together |
+| `EMBED_INDEX_DAILY_LIMIT` | 500 | Embedding requests a day that the worker can use to read projects |
+| `MAX_STORED_CHUNKS` | 20000 | Code pieces to keep, about 245 MB. Above this, the least-used projects are removed. |
+| `SEARCH_MODE` | vectors only | `hybrid` adds keyword search |
+| `ATLAS_SEARCH` | off | `on` uses Atlas Vector Search |
+| `USD_INR` | 85 | Only for the cost estimate in `server/scripts/usage.js` |
+
+</details>
+
+To put it on a server, see [deploy/README.md](deploy/README.md).
+
+## Tests
+
+| Tests | What they check | Number |
+|---|---|---|
+| `server/tests` | The API, AI limits, the job queue, search, the language check | 133 |
+| `e2e/tests` | The real website and API in a browser, with a fake Gemini and a fake GitHub | 27 |
+| `scripts/smoke-test.sh` | A running server: Docker or the live site | 17 |
+
+The server and browser tests need MongoDB on `localhost:27017`, but no keys. The browser tests also need `npm install` in `client`, `server` and `e2e`.
+
+```bash
+cd server
+npm test
+```
+
+```bash
+cd e2e
+npm test
+```
+
+The browser tests use Microsoft Edge. To use Chrome on a Mac or Linux, run `PW_CHANNEL=chrome npm test`. To take the pictures of this README again, run `npm run screenshots` in `e2e`.
+
+GitHub Actions runs all of these tests on every pull request.
+
+## Contribute
+
+Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Privacy
 
-FirstPR keeps your GitHub username and avatar, your saved issues, and a daily AI counter. Issue text and your questions go to Gemini; your name doesn't. You can remove any saved issue from **My issues**. Details: [/privacy](https://firstpr-peach.vercel.app/privacy).
+FirstPR keeps your GitHub username and avatar, your settings, your saved issues with their hints and chat, and a daily AI counter. Gemini gets the issue, parts of the public code and your questions, but not your name. On the free tier, Google can use this text to improve its products, so do not write anything private in a question. The full list is on the [privacy page](https://firstpr-peach.vercel.app/privacy).
 
 ## License
 
-FirstPR is **source-available, not open source**: you're welcome to read the code and to send pull requests (see [CONTRIBUTING.md](CONTRIBUTING.md)), but running your own copy, publishing it elsewhere, or selling it isn't allowed. See [LICENSE](LICENSE).
+FirstPR is **source-available, not open source**. You can read the code and send pull requests. You cannot run your own public copy, publish it somewhere else, or sell it. See [LICENSE](LICENSE).
