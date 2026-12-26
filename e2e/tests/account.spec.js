@@ -24,7 +24,7 @@ test('on a phone the bar is one row with Settings in it, and a new page starts a
     const page = await context.newPage();
     await page.goto('http://localhost:5174/');
     await expect(page.locator('.issue-row').first()).toBeVisible();
-    for (const width of [320, 360, 384, 390, 412, 430, 480])
+    for (const width of [320, 360, 375, 389, 390, 412, 421, 430, 480])
     {
         await page.setViewportSize({ width, height: 800 });
         await expect(page.getByRole('link', { name: /^Settings for/ })).toBeVisible();
