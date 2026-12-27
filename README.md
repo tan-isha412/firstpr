@@ -184,7 +184,7 @@ To put it on a server, see [deploy/README.md](deploy/README.md).
 | Tests | What they check | Number |
 |---|---|---|
 | `server/tests` | The API, AI limits, the job queue, search, the language check | 133 |
-| `e2e/tests` | The real website and API in a browser, with a fake Gemini and a fake GitHub | 27 |
+| `e2e/tests` | The real website and API in a browser, with a fake Gemini and a fake GitHub | 31 |
 | `scripts/smoke-test.sh` | A running server: Docker or the live site | 17 |
 
 The server and browser tests need MongoDB on `localhost:27017`, but no keys. The browser tests also need `npm install` in `client`, `server` and `e2e`.

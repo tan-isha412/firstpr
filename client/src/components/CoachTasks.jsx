@@ -73,7 +73,15 @@ function readFirst({ found, failed })
     return 'Ask if it is free. Then nobody else starts the same fix.';
 }
 
-function Tell({ id, issue, check, onDone, onReadIssue })
+// Back to the explanation, which has the author's text below it. Without an explanation there is only the author's text.
+function ReadAgain({ issue, read })
+{
+    return issue.explanation
+        ? <button type="button" className="quiet-link" onClick={read.explanation}>Read the explanation again</button>
+        : <button type="button" className="quiet-link" onClick={read.issue}>Read the issue again</button>;
+}
+
+function Tell({ id, issue, check, onDone, read })
 {
     const key = `firstpr:comment:${id}`;
     const [text, setText] = useState(() => { try { return localStorage.getItem(key) ?? COMMENT; } catch { return COMMENT; } });
@@ -85,7 +93,7 @@ function Tell({ id, issue, check, onDone, onReadIssue })
     const e = issue.explanation;
     return (
         <>
-            <p className="say">{readFirst(check)} <button type="button" className="quiet-link" onClick={onReadIssue}>Read the issue again</button></p>
+            <p className="say">{readFirst(check)} <ReadAgain issue={issue} read={read} /></p>
             {e?.warnings.map((w) => <p key={w} className="tip" data-kind="warn"><TriangleAlert size={16} aria-hidden="true" /><span><Inline text={w} /></span></p>)}
             <div className="comment-box">
                 <label htmlFor="comment-text">Your comment. Write the plan in your own words.</label>
@@ -166,12 +174,12 @@ function Tick({ name, ticks, change, children })
     return <li><label><input type="checkbox" checked={Boolean(ticks[name])} onChange={(e) => change({ [name]: e.target.checked })} /><span>{children}</span></label></li>;
 }
 
-function Write({ issue, code, ticks, change, onReadIssue })
+function Write({ issue, code, ticks, change, read })
 {
     const steps = issue.explanation?.firstSteps?.length ? issue.explanation.firstSteps : PLAIN_STEPS;
     return (
         <>
-            <p className="say">Follow what the author asks for. <button type="button" className="quiet-link" onClick={onReadIssue}>Read the issue again</button></p>
+            <p className="say">Follow what the author asks for. <ReadAgain issue={issue} read={read} /></p>
             <ol className="ticks reading">{steps.map((s, i) => <Tick key={s} name={`step-${i}`} ticks={ticks} change={change}><Inline text={s} /></Tick>)}</ol>
             <Files issue={issue} code={code} />
             <GitSteps issue={issue} />
@@ -180,13 +188,13 @@ function Write({ issue, code, ticks, change, onReadIssue })
     );
 }
 
-function Ready({ issue, ticks, change, sync })
+function Ready({ issue, ticks, change, sync, read })
 {
     const text = description(issue.number);
     const tick = { ticks, change };
     return (
         <>
-            <p className="say">Check these first. Maintainers often send pull requests back for them.</p>
+            <p className="say">Check these first. Maintainers often send pull requests back for them. <ReadAgain issue={issue} read={read} /></p>
             <ul className="ticks">
                 <Tick name="rules" {...tick}>Read the contributing guide of the project, if it has one</Tick>
                 <Tick name="small" {...tick}>The change is only about this issue</Tick>
@@ -226,13 +234,13 @@ const TITLES = { tell: 'Tell the maintainer you want it', write: 'Write the fix'
 const ORDER = Object.keys(TITLES);
 
 // Three tasks, one open at a time. The others are one line each.
-export function Tasks({ step, titleRef, id, issue, check, code, ticks, change, sync, onReadIssue })
+export function Tasks({ step, titleRef, id, issue, check, code, ticks, change, sync, read })
 {
     const now = ORDER.indexOf(step);
     const body = {
-        tell: <Tell id={id} issue={issue} check={check} onDone={() => change({ comment: true })} onReadIssue={onReadIssue} />,
-        write: <Write issue={issue} code={code} ticks={ticks} change={change} onReadIssue={onReadIssue} />,
-        ready: <Ready issue={issue} ticks={ticks} change={change} sync={sync} />,
+        tell: <Tell id={id} issue={issue} check={check} onDone={() => change({ comment: true })} read={read} />,
+        write: <Write issue={issue} code={code} ticks={ticks} change={change} read={read} />,
+        ready: <Ready issue={issue} ticks={ticks} change={change} sync={sync} read={read} />,
     };
     return ORDER.map((key, i) => (
         <section key={key} className="task" aria-labelledby={`task-${key}`}>
@@ -249,7 +257,7 @@ export function Tasks({ step, titleRef, id, issue, check, code, ticks, change, s
     ));
 }
 
-export function Review({ issue, pr, titleRef, sync, onBack })
+export function Review({ issue, pr, titleRef, sync, onBack, read })
 {
     const closed = pr?.state === 'closed';
     const Icon = closed ? GitPullRequestClosed : GitPullRequest;
@@ -258,7 +266,7 @@ export function Review({ issue, pr, titleRef, sync, onBack })
         : ['Now the maintainer reads your fix', 'This can take some days. If they ask for changes, push them to the same branch. The pull request updates by itself.'];
     return (
         <div className="sheet pad">
-            <div className="pr-head" data-closed={closed}><Icon size={26} aria-hidden="true" /><div><h2 ref={titleRef} tabIndex={-1}>{title}</h2><p className="say">{say}</p></div></div>
+            <div className="pr-head" data-closed={closed}><Icon size={26} aria-hidden="true" /><div><h2 ref={titleRef} tabIndex={-1}>{title}</h2><p className="say">{say} <ReadAgain issue={issue} read={read} /></p></div></div>
             <div className="actions">
                 {pr && <a className="btn btn-primary" href={pr.url} {...out}>Open pull request #{pr.number} <ArrowUpRight size={16} aria-hidden="true" /></a>}
                 <button type="button" className="btn btn-secondary" onClick={sync.run} aria-disabled={sync.busy}>
@@ -280,14 +288,14 @@ export function Review({ issue, pr, titleRef, sync, onBack })
     );
 }
 
-export function Merged({ issue, pr, titleRef })
+export function Merged({ issue, pr, titleRef, read })
 {
     const confirmed = pr?.state === 'merged';      // GitHub said so; the status alone can be set by hand
     return (
         <div className="sheet">
             <div className="pad">
                 <h2 ref={titleRef} tabIndex={-1}>{confirmed ? "Merged. You're an open-source contributor." : 'You marked this as merged'}</h2>
-                <p className="say">{confirmed ? `Your change is now part of ${issue.repo}.` : <>FirstPR hasn't found the merged pull request on GitHub. If this is a mistake, change it on <Link to="/my">My issues</Link>.</>}</p>
+                <p className="say">{confirmed ? `Your change is now part of ${issue.repo}.` : <>FirstPR hasn't found the merged pull request on GitHub. If this is a mistake, change it on <Link to="/my">My issues</Link>.</>} <ReadAgain issue={issue} read={read} /></p>
             </div>
             {confirmed && <div className="wrote"><span className="mono" aria-hidden="true">1 +<br />2 +<br />3 +</span><p>You wrote this part.</p></div>}
             <div className="pad">

@@ -49,7 +49,7 @@ test('explain, hint and chat each use one AI use', async ({ page, signIn }) =>
     // Everything is still there after a reload
     await page.reload();
     await expect(page.getByText('The cart badge shows "1 items"')).toBeHidden();       // closed, now that they understand it
-    await page.getByText('What this issue asks').click();
+    await page.getByText('The explanation', { exact: true }).click();
     await expect(page.getByText('The cart badge shows "1 items"')).toBeVisible();
     await expect(page.getByText('What happens when the count is exactly one?')).toBeVisible();
     await expect(page.locator('.chat-log')).toContainText('add one for a single product.');
@@ -153,6 +153,136 @@ test('one task at a time: comment, fix, pull request, review, and back again', a
     answer = pr(240, 'merged');
     await page.getByRole('button', { name: 'Check GitHub' }).click();
     await expect(title("Merged. You're an open-source contributor.")).toBeFocused();
+});
+
+test('looking back at Understand: everything to read is there, and the work stays as it was', async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await openSavedIssue(page);
+    const route = page.getByRole('list', { name: 'Your route' });
+    const here = route.locator('[aria-current=step]');
+    const title = (name) => page.getByRole('heading', { level: 2, name });
+    const card = page.getByRole('region', { name: 'Your AI coach explains it' });
+    const line = page.getByText('You are reading an earlier step. Your progress is saved.');
+    const back = (name) => page.getByRole('button', { name, exact: true });
+    await page.getByRole('button', { name: /Explain this issue/ }).click();
+    await expect(card).toBeVisible();
+    await expect(route.getByRole('button')).toHaveCount(0);             // nothing to look back at yet
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
+    await page.getByRole('button', { name: 'I commented' }).click();
+    await page.getByRole('checkbox').first().check();
+    const question = page.getByRole('textbox', { name: 'Ask about this issue' });
+    await question.fill('Not sent yet');
+    const address = page.url();
+    const before = await page.evaluate(() => JSON.stringify(localStorage));
+
+    // From the trail: only the finished stop opens
+    await expect(route.getByRole('button')).toHaveCount(1);
+    await route.getByRole('button', { name: 'Understand, done. Read it again' }).click();
+    await expect(line).toBeFocused();
+    await expect(page).toHaveURL(/\?view=understand$/);
+    await expect(card.getByRole('heading', { name: 'What the author wants' })).toBeVisible();
+    await expect(page.locator('.issue-text:visible')).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'I understand it, go on' })).toHaveCount(0);
+    await expect(title('Write the fix')).toBeHidden();
+    await expect(here).toContainText('Fix');                            // the marker stays on the real step
+    await expect(question).toHaveValue('Not sent yet');
+    await back('Back to Fix').first().click();
+    await expect(page).toHaveURL(address);
+    await expect(route.getByRole('button', { name: /^Understand/ })).toBeFocused();
+    await expect(page.getByRole('checkbox').first()).toBeChecked();
+    await expect(question).toHaveValue('Not sent yet');
+
+    // From the link in the task, and back with the browser: the same place on the page
+    const link = page.getByRole('button', { name: 'Read the explanation again' });
+    await link.scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollBy(0, 120));
+    const y = await page.evaluate(() => window.scrollY);
+    await link.click();
+    await expect(line).toBeInViewport();
+    await page.goBack();
+    await expect(title('Write the fix')).toBeVisible();
+    await expect(link).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y);
+
+    // The current stop leads back as well, also after a reload. Nothing was charged or changed.
+    await link.click();
+    await page.reload();
+    await expect(line).toBeVisible();
+    await route.getByRole('button', { name: 'Fix, your step. Go back to it' }).click();
+    await expect(title('Write the fix')).toBeVisible();
+    await expect(page).toHaveURL(address);
+    await expect(meter(page)).toHaveText('19');
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(before);
+
+    // Somebody who opens the address itself has no step in the history to go back to
+    await page.goto('/my');
+    await page.goto(`${address}?view=understand`);
+    await back('Back to Fix').first().click();
+    await expect(page).toHaveURL(address);
+    await expect(title('Write the fix')).toBeVisible();
+});
+
+test('the explanation opens again in Review and after the merge', async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await openSavedIssue(page);
+    await page.getByRole('button', { name: /Explain this issue/ }).click();
+    const card = page.getByRole('region', { name: 'Your AI coach explains it' });
+    await expect(card).toBeVisible();
+    let state = 'open';
+    await page.route('**/api/contributions/*', async (route) =>
+    {
+        const response = await route.fetch();
+        const pr = { url: 'https://github.com/acme/storefront/pull/240', number: 240, repo: 'acme/storefront', state };
+        return route.fulfill({ response, json: { ...await response.json(), status: state === 'merged' ? 'merged' : 'pr_opened', pr } });
+    });
+    for (const [next, heading, stop] of [['open', 'Now the maintainer reads your fix', 'Review'], ['merged', "Merged. You're an open-source contributor.", 'Merged']])
+    {
+        state = next;
+        await page.reload();
+        await expect(page.getByRole('heading', { level: 2, name: heading })).toBeVisible();
+        await page.getByRole('button', { name: 'Read the explanation again' }).click();
+        await expect(card.getByRole('heading', { name: 'What happens now' })).toBeVisible();
+        await expect(card.getByRole('button')).toHaveCount(0);          // nothing here costs an AI use
+        await page.getByRole('button', { name: `Back to ${stop}`, exact: true }).first().click();
+        await expect(page.getByRole('heading', { level: 2, name: heading })).toBeVisible();
+    }
+});
+
+test('without an explanation, looking back offers one and shows the issue', async ({ page, signIn }) =>
+{
+    await signIn('student');
+    await openSavedIssue(page);
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
+    await expect(page.getByRole('button', { name: 'Read the issue again' })).toBeVisible();
+    await page.getByRole('button', { name: 'Understand, done. Read it again' }).click();
+    await expect(page.locator('.issue-text:visible')).toHaveCount(1);
+    await page.getByRole('button', { name: /Explain this issue/ }).click();       // one offer, not two
+    await expect(page.getByRole('region', { name: 'Your AI coach explains it' })).toBeVisible();
+    await expect(meter(page)).toHaveText('19');
+    await page.getByRole('button', { name: 'Back to Fix', exact: true }).first().click();
+    await expect(page.getByRole('button', { name: 'Read the explanation again' })).toBeVisible();
+});
+
+test('on a phone, looking back has one button to return, at the bottom', async ({ page, signIn }) =>
+{
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn('student');
+    await openSavedIssue(page);
+    await page.getByRole('button', { name: /Explain this issue/ }).click();
+    await page.getByRole('button', { name: 'I understand it, go on' }).click();
+    const box = await page.getByRole('button', { name: /^Understand, done/ }).evaluate((el) => { const s = getComputedStyle(el, '::after'); return [parseFloat(s.width), parseFloat(s.height)]; });
+    for (const side of box) expect(side).toBeGreaterThanOrEqual(44);
+    await page.getByRole('button', { name: 'Read the explanation again' }).click();
+    await expect(page.getByText('You are reading an earlier step.')).toBeInViewport();
+    await expect(page.getByRole('button', { name: /Ask your coach/ })).toBeHidden();
+    const back = page.getByRole('button', { name: 'Back to Fix', exact: true });
+    await expect(back).toHaveCount(1);
+    await expect(back).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await back.click();
+    await expect(page.getByRole('heading', { name: 'Tell the maintainer you want it' })).toBeVisible();
 });
 
 test('on a phone the coach is a sheet over the page', async ({ page, signIn }) =>
