@@ -27,8 +27,9 @@ export default function PrivacyPage()
                 <li><strong>Google (Gemini API)</strong> writes explanations, hints and chat answers. It receives the issue's text, your chat questions, and parts of the repository's public code. It does not receive your name or GitHub account. FirstPR uses Gemini's free tier, and on that tier <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noreferrer">Google's terms</a> let Google use what it receives to improve its products, which can include people reviewing it. So please don't put passwords, keys or personal details in your questions.</li>
                 <li><strong>GitHub</strong>, where FirstPR reads public issues, code and pull requests.</li>
                 <li><strong>Hosting:</strong> the website runs on Vercel, the server on Amazon Web Services in Mumbai, and the database on MongoDB Atlas.</li>
+                <li><strong>Vercel Web Analytics</strong> counts visits, so FirstPR can see which pages people use. For each page you open, Vercel gets the page, the time, the site you came from, your approximate location (country, region and city), and your browser, system and type of device. It does not get your GitHub account or which saved issue you opened. It uses no cookies. To count one visitor once, it makes a code from the request and deletes it after 24 hours.</li>
             </ul>
-            <p>FirstPR has no ads and no analytics or tracking scripts, and it never sells or shares your data.</p>
+            <p>FirstPR has no ads, and it never sells your data. It shares data only with the services on this list.</p>
 
             <h2>Cookies and logs</h2>
             <p>One cookie keeps you signed in for 7 days, and a second one lasts 10 minutes while you sign in with GitHub. After you log out, a third one (30 days) makes the next sign-in ask which GitHub account to use. There are no other cookies.</p>
@@ -46,7 +47,7 @@ export default function PrivacyPage()
             <h2>Questions</h2>
             <p>FirstPR is a student project.</p>
             {CONTACT && <p>For any other question about your data, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>}
-            <p className="meta">Last updated 24 December 2026.</p>
+            <p className="meta">Last updated 27 December 2026.</p>
         </article>
     );
 }
