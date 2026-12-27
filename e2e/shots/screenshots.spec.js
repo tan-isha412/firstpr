@@ -27,7 +27,8 @@ test('landing page', async ({ page, request }) =>
     await page.goto('/');
     await expect(page.getByText('Cart badge says')).toBeVisible();
     await settle(page);
-    await page.screenshot({ path: path.join(OUT, 'landing.png') });
+    // As tall as the phone picture, its neighbour in the README (390x844): the trail from step 1 to step 4
+    await page.screenshot({ path: path.join(OUT, 'landing.png'), fullPage: true, clip: { x: 0, y: 0, width: 1280, height: 2770 } });
 });
 
 test('coach page', async ({ page, request }) =>
