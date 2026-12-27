@@ -5,6 +5,7 @@ import { useAuth } from './context/AuthContext';
 import WelcomePage from './pages/WelcomePage';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import VisitCounter from './components/VisitCounter';
 import FeedPage from './pages/FeedPage';
 import CoachPage from './pages/CoachPage';
 import MyIssuesPage from './pages/MyIssuesPage';
@@ -50,6 +51,7 @@ function App() {
       </OnboardingGate>
       </main>
       <Footer />
+      <VisitCounter />
     </>
   )
 }

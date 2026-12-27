@@ -209,7 +209,7 @@ Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](C
 
 ## Privacy
 
-FirstPR keeps your GitHub username and avatar, your settings, your saved issues with their hints and chat, and a daily AI counter. Gemini gets the issue, parts of the public code and your questions, but not your name. On the free tier, Google can use this text to improve its products, so do not write anything private in a question. The full list is on the [privacy page](https://firstpr-peach.vercel.app/privacy).
+FirstPR keeps your GitHub username and avatar, your settings, your saved issues with their hints and chat, and a daily AI counter. Gemini gets the issue, parts of the public code and your questions, but not your name. On the free tier, Google can use this text to improve its products, so do not write anything private in a question. Vercel counts page visits without cookies. The full list is on the [privacy page](https://firstpr-peach.vercel.app/privacy).
 
 ## License
 

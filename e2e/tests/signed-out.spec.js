@@ -111,13 +111,30 @@ test('signed out: the first screen leads to the issues and to every step', async
     await expect(page.getByRole('link', { name: 'Sign in to see all issues' })).toHaveAttribute('href', '/api/auth/github');
 });
 
-test('the privacy page is linked from the footer', async ({ page }) =>
+test('the privacy page is linked from the footer, and visits are counted without private parts of the address', async ({ page }) =>
 {
     await page.goto('/');
     await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy' }).click();
     await expect(page).toHaveURL(/\/privacy$/);
     await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
     await expect(page.getByText('it can\'t see your email')).toBeVisible();
+    await expect(page.getByText('Vercel Web Analytics')).toBeVisible();
+    await expect(page.locator('script[src*="insights"]')).toHaveCount(0);   // a local run counts nothing
+
+    // The same build on another address, as on the real site. This small script takes the place of Vercel's.
+    await page.route('http://firstpr.test/**', async (route) =>
+    {
+        const url = route.request().url();
+        if (url.endsWith('/_vercel/insights/script.js'))
+            return route.fulfill({ contentType: 'application/javascript', body: 'window.clean = window.vaq.find(([type]) => type === "beforeSend")[1];' });
+        return route.fulfill({ response: await route.fetch({ url: url.replace('http://firstpr.test', 'http://localhost:5174') }) });
+    });
+    await page.goto('http://firstpr.test/privacy');
+    await page.waitForFunction(() => window.clean);
+    const sent = (path) => page.evaluate((p) => window.clean({ type: 'pageview', url: `http://firstpr.test${p}` }).url, path);
+    expect(await sent('/my/66f0c0ffee?view=understand#main')).toBe('http://firstpr.test/my/[id]');   // not which saved issue
+    expect(await sent('/?language=python')).toBe('http://firstpr.test/');
+    expect(await sent('/my')).toBe('http://firstpr.test/my');
 });
 
 test('signed-out visitors are sent home from My issues, and unknown pages get a 404', async ({ page }) =>
