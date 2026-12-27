@@ -683,6 +683,13 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 .coach-route li { position: absolute; transform: translate(-50%, -13px); display: grid; justify-items: center; gap: 5px; white-space: nowrap; }
 .coach-route .dot { display: grid; place-items: center; width: 26px; height: 26px; border: 2px solid var(--sky-ink); border-radius: 50%; background: var(--sky); font-size: 0.75rem; font-weight: 650; }
 .coach-route .label { font-size: var(--t-sm); font-weight: 500; color: var(--sky-ink-2); }
+/* a stop that opens: 44px to touch, and a line under its name (phones have a link in the task instead) */
+.coach-route button { position: relative; display: grid; justify-items: center; gap: 5px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.coach-route button::after { content: ''; position: absolute; inset: -9px -10px; }
+.coach-route button .label { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.coach-route button:hover .label { color: var(--sky-ink); text-decoration-thickness: 2px; }
+.coach-route [data-looking] .dot { box-shadow: 0 0 0 3px var(--sky), 0 0 0 5px var(--sky-ink); }
+.coach-route [data-looking] .label { font-weight: 700; color: var(--sky-ink); }
 .coach-route [data-state='done'] .dot { background: var(--sky-ink); color: var(--sky); }
 .coach-route [data-state='here'] .dot { border-color: var(--marker); background: var(--marker); color: oklch(0.18 0.03 262); box-shadow: 0 0 0 4px color-mix(in oklch, var(--marker) 28%, transparent); }
 .coach-route [data-state='here'] .label { margin-top: 4px; font-weight: 700; color: var(--sky-ink); }
@@ -755,6 +762,10 @@ main:has(.coach-page) { display: grid; grid-template-columns: minmax(0, 1fr); ma
 .open-pr h3 { font-size: var(--t-md); font-weight: 650; letter-spacing: 0; line-height: 1.4; }
 :is(.git-steps, .open-pr) ol { display: grid; gap: var(--s4); margin-top: var(--s2); padding-left: 1.4em; color: var(--ink-2); }
 .git-steps .btn { margin-top: var(--s2); }
+/* looking back at "Understand" */
+.look-back { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px var(--s4); margin-bottom: 14px; }
+.look-back p { flex: 1 1 240px; font-weight: 600; scroll-margin-top: var(--s5); }
+.look-back p:focus { outline: 0; }
 .original { padding: 0 6px; }
 .original .sheet { margin: var(--s2) -6px 0; }
 .coach-notice { display: flex; gap: var(--s3); padding: 16px 32px; border-radius: 3px 3px 0 0; background: var(--bad-soft); }
@@ -882,6 +893,7 @@ ol.plan { gap: var(--s2); }
   .coach[data-sheet='true'][data-open='true'] { display: block; }
   .coach-title .btn-icon { width: 44px; margin-block: -12px; }
   .coach-backdrop { position: fixed; inset: 0; z-index: 24; background: oklch(0.15 0.04 262 / 0.55); }
+  .look-back .btn, .look-end { display: none; }      /* the bar at the bottom has the same button */
   .coach-bar { position: fixed; inset: auto 0 0; z-index: 10; }
   .coach-page .coach-bar .btn { width: 100%; min-height: 52px; border: 0; border-top: 1px solid var(--coach-line); border-radius: 0; background: var(--coach); }
   body:has(.coach-bar) .footer { padding-bottom: 52px; }

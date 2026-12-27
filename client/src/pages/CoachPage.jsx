@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
-import { Check, Footprints } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Check, Footprints } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import CoachPanel, { ExplainCard } from '../components/CoachPanel';
-import CoachSky, { Hills } from '../components/CoachSky';
+import CoachSky, { Hills, STOPS } from '../components/CoachSky';
 import { GitHubIssue, Merged, Review, StatusNotice, Tasks } from '../components/CoachTasks';
 import SignInCheck from '../components/SignInCheck';
 import { notMine, progress, STOP } from '../utils/step';
@@ -13,6 +13,26 @@ import { useIssueCheck } from '../utils/useIssueCheck';
 import { useMedia } from '../utils/useMedia';
 import { usePageTitle } from '../utils/usePageTitle';
 import { useRepoCode } from '../utils/useRepoCode';
+
+// "Understand" again, only to read: nothing here changes the progress or costs an AI use, except the first explanation
+function LookBack({ issue, explain, noUses, offer, back, onBack, lineRef })
+{
+    return (
+        <div className="work">
+            <div className="look-back">
+                <p ref={lineRef} tabIndex={-1}>You are reading an earlier step. Your progress is saved.</p>
+                <button type="button" className="btn btn-secondary" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {back}</button>
+            </div>
+            {(issue.explanation || offer) && <ExplainCard issue={issue} explain={explain} noUses={noUses} />}
+            <div className="sheet pad">
+                <h2 className="visually-hidden">The issue on GitHub</h2>
+                <GitHubIssue issue={issue} />
+                <div className="actions look-end"><button type="button" className="btn btn-primary" onClick={onBack}><ArrowLeft size={16} aria-hidden="true" /> {back}</button></div>
+            </div>
+            <div className="coach-bar"><button type="button" className="btn" onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /> {back}</button></div>
+        </div>
+    );
+}
 
 function Coach({ id })
 {
@@ -45,7 +65,14 @@ function Coach({ id })
     const { ignored, pr, step } = data ? progress(data, ticks) : {};
     const check = useIssueCheck(id, Boolean(step) && step !== 'review' && step !== 'merged');
     const sheet = phone && step !== 'new';
-    const covered = sheet && coachOpen;      // the sheet is open, so nothing behind it takes a click or the focus
+    // Looking back has its own address, so the browser's Back button returns to the work too
+    const [params] = useSearchParams();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const looking = Boolean(step) && step !== 'new' && params.get('view') === 'understand';
+    const lookLine = useRef(null);
+    const leftAt = useRef(null);             // { y, opener }: where the reader was in the work
+    const covered = sheet && coachOpen && !looking;      // the sheet is open, so nothing behind it takes a click or the focus
 
     useEffect(() => {
         if (!userId) return;
@@ -92,6 +119,26 @@ function Coach({ id })
         taskTitle.current?.focus({ preventScroll: true });
     }, [step]);
 
+    // The work stays on the page, hidden, so the reader comes back to the same place with nothing lost. Not on the first load.
+    const wasLooking = useRef(null);
+    useLayoutEffect(() => {
+        if (!step) return;
+        const before = wasLooking.current;
+        wasLooking.current = looking;
+        if (before === null || before === looking) return;
+        if (looking)
+        {
+            const line = lookLine.current;
+            const { top } = line.getBoundingClientRect();
+            if (top < 0 || top > window.innerHeight * 0.6) line.scrollIntoView({ block: 'start', behavior: 'instant' });
+            line.focus({ preventScroll: true });
+            return;
+        }
+        const { y = 0, opener } = leftAt.current ?? {};
+        window.scrollTo({ top: y, behavior: 'instant' });
+        (opener?.isConnected ? opener : taskTitle.current)?.focus({ preventScroll: true });
+    }, [looking, step]);
+
     useEffect(() => {
         if (!covered) return;
         const opener = openRef.current;
@@ -120,7 +167,7 @@ function Coach({ id })
             setData((prev) => ({ ...prev, issue }));
             if (regenerate) change({ 'step-0': false, 'step-1': false, 'step-2': false, 'step-3': false, 'step-4': false, 'step-5': false });     // other steps now
             setAnnounce('Explanation ready');
-            coachTitle.current?.focus({ preventScroll: true });      // its button is gone now
+            (looking ? lookLine : coachTitle).current?.focus({ preventScroll: true });      // its button is gone now
             refreshMe();                 // update the AI-uses meter
         }
         catch (err) { setExplainError(err.message); }
@@ -174,6 +221,19 @@ function Coach({ id })
         catch (err) { setSync({ error: err.message }); }
     }
 
+    function lookBack()
+    {
+        leftAt.current = { y: window.scrollY, opener: document.activeElement };
+        setCoachOpen(false);
+        navigate('?view=understand', { state: { fromWork: true } });
+    }
+    // One step back in the browser's history; a reader who opened the address itself has no such step
+    function stopLooking()
+    {
+        if (location.state?.fromWork) navigate(-1);
+        else navigate(location.pathname, { replace: true });
+    }
+
     function readIssueAgain()
     {
         setIssueOpen(true);
@@ -211,8 +271,9 @@ function Coach({ id })
 
     const { issue } = data;
     const syncing = { ...sync, ignored, run: checkGitHub, accept: () => change({ [notMine(ignored)]: false }) };
+    const read = { explanation: lookBack, issue: readIssueAgain };
     const work = (
-        <div key="work" className="work" inert={covered}>
+        <div key="work" className="work" inert={covered} hidden={looking}>
             {step === 'new' && <ExplainCard issue={issue} canGround={code.status === 'ready'} explain={{ run: explain, busy: explaining, error: explainError }} noUses={(ai?.left ?? Infinity) < 1} titleRef={coachTitle} />}
             {step === 'new' && (
                 <div className="sheet">
@@ -227,11 +288,11 @@ function Coach({ id })
             {STOP[step] === 'fix' && (
                 <div className="sheet">
                     <StatusNotice check={check} />
-                    <Tasks step={step} titleRef={taskTitle} id={id} issue={issue} check={check} code={code} ticks={ticks} change={change} sync={syncing} onReadIssue={readIssueAgain} />
+                    <Tasks step={step} titleRef={taskTitle} id={id} issue={issue} check={check} code={code} ticks={ticks} change={change} sync={syncing} read={read} />
                 </div>
             )}
-            {step === 'review' && <Review issue={issue} pr={pr} titleRef={taskTitle} sync={syncing} onBack={goBack} />}
-            {step === 'merged' && <Merged issue={issue} pr={pr} titleRef={taskTitle} />}
+            {step === 'review' && <Review issue={issue} pr={pr} titleRef={taskTitle} sync={syncing} onBack={goBack} read={read} />}
+            {step === 'merged' && <Merged issue={issue} pr={pr} titleRef={taskTitle} read={read} />}
             {step !== 'new' && (
                 <details className="original" ref={originalRef} open={issueOpen ?? STOP[step] === 'fix'} onToggle={(e) => { const { open } = e.currentTarget; if (open !== (issueOpen ?? STOP[step] === 'fix')) setIssueOpen(open); }}>
                     <summary>The issue</summary>
@@ -247,14 +308,18 @@ function Coach({ id })
         <CoachPanel key="coach" id={id} data={data} step={step} code={code} left={ai?.left ?? Infinity} titleRef={step === 'new' ? undefined : coachTitle}
             explain={{ run: explain, busy: explaining, error: explainError }}
             hint={{ next: getNextHint, busy: hintLoading, error: hintError, encouragement, latest: newHint, ref: newHintRef }}
-            sheet={sheet} open={coachOpen} onClose={() => setCoachOpen(false)} closeRef={closeRef} />
+            sheet={sheet} open={coachOpen} onClose={() => setCoachOpen(false)} closeRef={closeRef} looking={looking} />
+    );
+    const lookView = looking && (
+        <LookBack key="look" issue={issue} explain={{ run: explain, busy: explaining, error: explainError }} noUses={(ai?.left ?? Infinity) < 1} offer={step !== 'merged'}
+            back={`Back to ${STOPS.find((s) => s.key === STOP[step]).label}`} onBack={stopLooking} lineRef={lookLine} />
     );
     return (
         <div className="coach-page" data-stop={STOP[step]}>
-            <CoachSky issue={issue} stop={STOP[step]} check={check} pr={pr} checkedAt={data.lastSyncedAt} inert={covered} />
+            <CoachSky issue={issue} stop={STOP[step]} check={check} pr={pr} checkedAt={data.lastSyncedAt} inert={covered} look={step === 'new' ? undefined : { on: looking, open: lookBack, close: stopLooking }} />
             <p className="visually-hidden" role="status">{announce}</p>
             {covered && <div className="coach-backdrop" onClick={() => setCoachOpen(false)} />}
-            <div className="coach-cols">{[work, panel]}</div>
+            <div className="coach-cols">{[lookView, work, panel]}</div>
         </div>
     );
 }

@@ -152,7 +152,7 @@ function ReadCode({ code, left })
 }
 
 // What the AI says, and everything that costs AI uses. On a phone it's a sheet that opens over the page (`sheet`).
-export default function CoachPanel({ id, data, step, code, left, explain, hint, titleRef, sheet, open, onClose, closeRef })
+export default function CoachPanel({ id, data, step, code, left, explain, hint, titleRef, sheet, open, onClose, closeRef, looking })
 {
     const { issue } = data;
     const e = issue.explanation;
@@ -183,14 +183,14 @@ export default function CoachPanel({ id, data, step, code, left, explain, hint, 
                     {older}
                 </section>
             )}
-            {!inReview && step !== 'new' && (e
-                ? <details className="again"><summary>What this issue asks</summary><Explanation issue={issue} canGround={code.status === 'ready'} explain={explain} noUses={noUses} /></details>
+            {!inReview && step !== 'new' && !looking && (e
+                ? <details className="again"><summary>The explanation</summary><Explanation issue={issue} canGround={code.status === 'ready'} explain={explain} noUses={noUses} /></details>
                 : <ExplainCard issue={issue} explain={explain} noUses={noUses} />)}
             <IssueChat key="chat" contributionId={id} initial={chat} grounded={code.status === 'ready'} inReview={inReview} noUses={noUses} />
             {!inReview && <ReadCode code={code} left={left} />}
             {inReview && e && (
                 <details>
-                    <summary><FileCode size={15} aria-hidden="true" /> Explanation{data.hints.length > 0 && ` and ${data.hints.length} ${data.hints.length === 1 ? 'hint' : 'hints'}`}</summary>
+                    <summary><FileCode size={15} aria-hidden="true" /> The explanation{data.hints.length > 0 && ` and ${data.hints.length} ${data.hints.length === 1 ? 'hint' : 'hints'}`}</summary>
                     <Explanation issue={issue} explain={explain} noUses={noUses} />
                     {newest && <Hint h={newest} />}{older}
                 </details>
