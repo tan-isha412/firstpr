@@ -22,10 +22,11 @@ export function GitHubMark({ size = 16 })
     );
 }
 
-export function SignInButton({ size = 'md', children = 'Sign in with GitHub' })
+// issue: saved after the sign-in (see startSignIn)
+export function SignInButton({ size = 'md', issue, children = 'Sign in with GitHub' })
 {
     return (
-        <a className={`btn btn-primary${size === 'lg' ? ' btn-lg' : size === 'sm' ? ' btn-sm' : ''}`} href="/api/auth/github" onClick={() => startSignIn()}>
+        <a className={`btn btn-primary${size === 'lg' ? ' btn-lg' : size === 'sm' ? ' btn-sm' : ''}`} href="/api/auth/github" onClick={() => startSignIn(issue)}>
             <GitHubMark size={size === 'lg' ? 18 : 16} />
             {children}
         </a>

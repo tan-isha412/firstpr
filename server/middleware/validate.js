@@ -48,6 +48,7 @@ const schemas = {
         stars: z.enum(['10', '100', '1000']).optional(),
         hideClaimed: z.enum(['0', '1']).optional(),
         hideQuiet: z.enum(['0', '1']).optional(),
+        preview: z.enum(['0', '1']).optional(),       // the landing page: only the best few
     }),
     repoBody: z.object({ repo: repoName }).strict(),
     repoQuery: z.object({ repo: repoName }),

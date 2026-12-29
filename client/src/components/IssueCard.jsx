@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, Bookmark, BookmarkCheck } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bookmark, BookmarkCheck, Footprints } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { timeAgo } from '../utils/timeAgo';
@@ -84,6 +84,9 @@ export default function IssueCard({ issue, savedId })
                     <span>{issue.comments} {issue.comments === 1 ? 'comment' : 'comments'}</span>
                     {labels.length > 0 && <span className="feed-labels"><GitHubLabels labels={labels} /></span>}
                 </div>
+                {issue.explanationId && !saved && (
+                    <Link className="quiet-link feed-explained" to={`/issues/${issue.explanationId}`}><Footprints size={16} aria-hidden="true" /> Read the explanation<span className="visually-hidden"> of {name}</span></Link>
+                )}
             </div>
             <div className="feed-action">
                 {action}

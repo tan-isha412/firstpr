@@ -6,7 +6,9 @@ import WelcomePage from './pages/WelcomePage';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import VisitCounter from './components/VisitCounter';
+import HomePage from './pages/HomePage';
 import FeedPage from './pages/FeedPage';
+import ReadPage from './pages/ReadPage';
 import CoachPage from './pages/CoachPage';
 import MyIssuesPage from './pages/MyIssuesPage';
 import SettingsPage from './pages/SettingsPage';
@@ -40,7 +42,9 @@ function App() {
       <main id="main">
         <OnboardingGate>
           <Routes>
-              <Route path="/"        element={<FeedPage />} />
+              <Route path="/"        element={<HomePage />} />
+              <Route path="/issues"  element={<FeedPage />} />
+              <Route path="/issues/:id" element={<ReadPage />} />
               <Route path="/my"      element={<MyIssuesPage />} />
               <Route path="/my/:id"  element={<CoachPage />} />
               <Route path="/settings" element={<SettingsPage />} />

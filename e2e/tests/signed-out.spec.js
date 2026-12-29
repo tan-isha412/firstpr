@@ -7,19 +7,77 @@ test('the landing page explains FirstPR and shows a 3-issue preview', async ({ p
     await expect(page.getByRole('link', { name: 'Sign in with GitHub' }).first()).toHaveAttribute('href', '/api/auth/github');
     await expect(page.getByText('Cart badge says "1 items"')).toBeVisible();
     await expect(page.locator('.issue-row')).toHaveCount(3);
-    // issues someone asked for go last, so the freshly claimed one is the 4th and needs sign-in
+    // issues someone asked for go last, so the freshly claimed one is the 4th
     await expect(page.getByText('Add a loading state')).toHaveCount(0);
     await expect(page.getByText('brand-new repo')).toHaveCount(0);                   // a 2-star repo is left out
     await expect(page.getByRole('link', { name: 'Sign in to save' }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Python' })).toHaveCount(0);       // no language switch
     await expect(page.getByRole('heading', { name: 'Ready to write yours?' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Show more issues' })).toHaveCount(0);
 });
 
-test('signed in: the whole feed, and switching language loads that feed', async ({ page, signIn }) =>
+test('signed out: the whole list is open, with every language and filter', async ({ page }) =>
+{
+    await page.goto('/');
+    await page.getByRole('link', { name: 'See all issues' }).first().click();
+    await expect(page).toHaveURL(/\/issues$/);
+    await expect(page.locator('.issue-row')).toHaveCount(4);
+    await expect(page.locator('.feed-gate')).toHaveCount(0);
+    await expect(page.getByText('You can look around without an account.')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'My issues' })).toHaveCount(0);
+    await page.getByLabel('Hide issues someone asked for').check();
+    await expect(page.getByText('Add a loading state')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Python' }).click();
+    await expect(page.getByText('Document the --quiet flag')).toBeVisible();
+    await expect(page).toHaveURL(/\/issues\?.*lang=python/);
+    await expect(page.getByRole('link', { name: 'Sign in to save: Document the --quiet flag in the README' })).toHaveAttribute('href', '/api/auth/github');
+});
+
+test('an explanation that someone asked for is open to everyone; working on the issue needs sign-in', async ({ page, signIn, context }) =>
+{
+    // Someone signed in asks for it
+    await signIn('student');
+    const asked = await page.request.post('http://localhost:5174/api/issues/explain', { data: { url: 'https://github.com/acme/storefront/issues/88' } });
+    expect(asked.ok()).toBe(true);
+    await context.clearCookies();
+
+    // Everyone else finds it in the list and reads it
+    await page.goto('/issues');
+    await expect(page.getByRole('link', { name: /^Read the explanation/ })).toHaveCount(1);
+    await page.getByRole('link', { name: 'Read the explanation of acme/storefront #88' }).click();
+    await expect(page).toHaveURL(/\/issues\/[0-9a-f]{24}$/);
+    const address = page.url();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Cart badge says');
+    await expect(page.getByText('The badge must use the right word.')).toBeVisible();
+    await expect(page.getByText('The last line of the issue.')).toBeAttached();
+    await expect(page.getByRole('button', { name: /AI use/ })).toHaveCount(0);           // nothing here costs anything
+    const start = page.getByRole('complementary', { name: 'Want to fix this one?' });
+    await expect(start.getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute('href', '/api/auth/github');
+    await page.getByRole('link', { name: 'All issues' }).click();
+    await expect(page).toHaveURL(/\/issues$/);
+
+    // The sign-in button remembers the issue: back from GitHub, it is saved
+    await page.goto(address);
+    await page.route('**/api/auth/github', (route) => route.fulfill({ status: 302, headers: { location: '/' } }));
+    await start.getByRole('link', { name: 'Sign in with GitHub' }).click();
+    await signIn('student');
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/issues$/);
+    await expect(page.getByRole('status').filter({ hasText: 'Saved: the issue you chose' })).toBeVisible();
+
+    // Signed in, the page saves it with one click; it is already saved here
+    await page.goto(address);
+    await start.getByRole('button', { name: 'Save and start' }).click();
+    await expect(page).toHaveURL(/\/my$/);
+
+    await page.goto('/issues/000000000000000000000000');
+    await expect(page.getByRole('alert')).toContainText('There is no explanation here');
+});
+
+test('signed in: the home page goes to the list, and switching language loads that feed', async ({ page, signIn }) =>
 {
     await signIn('student');
     await page.goto('/');
+    await expect(page).toHaveURL(/\/issues$/);
     await expect(page.getByText('Sort order resets')).toBeVisible();
     await expect(page.locator('.feed-gate')).toHaveCount(0);
     await page.getByRole('button', { name: 'Python' }).click();
@@ -106,9 +164,9 @@ test('signed out: the first screen leads to the issues and to every step', async
 {
     await page.goto('/');
     await expect(page.getByRole('list', { name: 'How it works' }).getByRole('link')).toHaveCount(5);
-    await page.getByRole('link', { name: 'See a few issues' }).click();
+    await page.getByRole('list', { name: 'How it works' }).getByRole('link', { name: 'Find' }).click();
     await expect(page.getByRole('heading', { name: 'Find an issue worth your time' })).toBeInViewport();
-    await expect(page.getByRole('link', { name: 'Sign in to see all issues' })).toHaveAttribute('href', '/api/auth/github');
+    for (const link of await page.getByRole('link', { name: 'See all issues' }).all()) await expect(link).toHaveAttribute('href', '/issues');
 });
 
 test('the privacy page is linked from the footer, and visits are counted without private parts of the address', async ({ page }) =>
@@ -135,6 +193,8 @@ test('the privacy page is linked from the footer, and visits are counted without
     expect(await sent('/my/66f0c0ffee?view=understand#main')).toBe('http://firstpr.test/my/[id]');   // not which saved issue
     expect(await sent('/?language=python')).toBe('http://firstpr.test/');
     expect(await sent('/my')).toBe('http://firstpr.test/my');
+    expect(await sent('/issues?lang=go')).toBe('http://firstpr.test/issues');
+    expect(await sent('/issues/66f0c0ffee')).toBe('http://firstpr.test/issues/[id]');
 });
 
 test('signed-out visitors are sent home from My issues, and unknown pages get a 404', async ({ page }) =>

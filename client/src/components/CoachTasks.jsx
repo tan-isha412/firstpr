@@ -59,7 +59,7 @@ export function StatusNotice({ check })
         </Notice>
     );
     if (!TAKEN[check.found?.result]) return null;
-    return <Notice><p>{TAKEN[check.found.result]}</p><Link className="btn btn-secondary" to="/">Find another issue</Link></Notice>;
+    return <Notice><p>{TAKEN[check.found.result]}</p><Link className="btn btn-secondary" to="/issues">Find another issue</Link></Notice>;
 }
 
 function readFirst({ found, failed })
@@ -272,7 +272,7 @@ export function Review({ issue, pr, titleRef, sync, onBack, read })
                 <button type="button" className="btn btn-secondary" onClick={sync.run} aria-disabled={sync.busy}>
                     <RefreshCw size={16} className={sync.busy ? 'spin' : undefined} aria-hidden="true" /> {sync.busy ? 'Checking…' : 'Check GitHub'}
                 </button>
-                {closed && <Link className="btn btn-secondary" to="/">Find another issue</Link>}
+                {closed && <Link className="btn btn-secondary" to="/issues">Find another issue</Link>}
             </div>
             {sync.error && <p className="coach-err" role="alert">{sync.error}</p>}
             {sync.same && !sync.error && <p className="meta sync-note" role="status">No change since the last check.</p>}
@@ -300,7 +300,7 @@ export function Merged({ issue, pr, titleRef, read })
             {confirmed && <div className="wrote"><span className="mono" aria-hidden="true">1 +<br />2 +<br />3 +</span><p>You wrote this part.</p></div>}
             <div className="pad">
                 <div className="actions">
-                    <Link className="btn btn-primary" to="/">Find your next issue</Link>
+                    <Link className="btn btn-primary" to="/issues">Find your next issue</Link>
                     <a className="btn btn-secondary" href={pr?.url ?? issue.url} {...out}>See it on GitHub <ArrowUpRight size={16} aria-hidden="true" /></a>
                 </div>
             </div>

@@ -1,6 +1,6 @@
 // Two small notes that survive the trip to GitHub and back. Both only help: without storage, everything still works.
 
-// 1. Has someone signed in on this browser? Then the feed's loading rows show while we check, else the landing page.
+// 1. Has someone signed in on this browser? Then the list's loading rows show while we check, else the landing page.
 const SIGNED_IN = 'firstpr.signed-in';
 export function rememberSignedIn(yes)
 {

@@ -1,16 +1,15 @@
 import { useState, useEffect } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { apiCall } from '../api';
 import { useAuth } from '../context/AuthContext';
 import { LANGUAGES } from '../constants';
 import ProjectIssues from '../components/ProjectIssues';
 import LanguageIcon from '../components/LanguageIcon';
-import Landing from '../components/Landing';
 import FeedGate from '../components/FeedGate';
 import { Hills } from '../components/CoachSky';
 import { rememberFeedSearch } from '../utils/feedSearch';
-import { chosenIssue, forgetChosenIssue, signedInBefore } from '../utils/signIn';
+import { chosenIssue, forgetChosenIssue } from '../utils/signIn';
 import { Inline } from '../utils/richText';
 import { usePageTitle } from '../utils/usePageTitle';
 
@@ -21,32 +20,12 @@ const STAR_OPTIONS = [
     { value: '1000', label: '1k+' },
 ];
 
-// Someone who signed in on this browser before sees the feed's loading rows during the sign-in check, but not for
-// longer than this: a sleeping server must not hide the landing page. Everyone else sees the landing page at once.
-const LANDING_WAIT_MS = 400;
-
 // The list as projects, in the order the server sent them
 function byProject(issues)
 {
     const projects = new Map();
     for (const i of issues) projects.set(i.repo, [...(projects.get(i.repo) ?? []), i]);
     return [...projects];
-}
-
-// "/" is two pages: the landing page when signed out, the feed when signed in.
-export default function FeedPage()
-{
-    const { user, loading } = useAuth();
-    const { state } = useLocation();
-    const [waited, setWaited] = useState(() => !signedInBefore());
-    useEffect(() => {
-        const timer = setTimeout(() => setWaited(true), LANDING_WAIT_MS);
-        return () => clearTimeout(timer);
-    }, []);
-
-    if (!user && (!loading || waited))
-        return <Landing askedToSignIn={Boolean(state?.signInFor)} />;
-    return <Feed />;
 }
 
 // A filter that lives in the URL. The router can update the URL a moment after the click, so the box keeps its own
@@ -68,7 +47,8 @@ function FilterCheck({ on, onChange, children })
     );
 }
 
-function Feed()
+// The list of issues, for everyone. Signed in, it also knows their languages and what they saved.
+export default function FeedPage()
 {
     const { user, loading } = useAuth();
     const userId = user?._id;
@@ -89,7 +69,7 @@ function Feed()
     const [savedIds, setSavedIds] = useState(null);   // githubIssueID → this user's saved contribution id; null until known
     const [chosen, setChosen] = useState(null);       // the issue from "Sign in to save": { title, id } or { title, error }
     const [filtersOpen, setFiltersOpen] = useState(false);  // on a phone they are behind one button
-    const [preview, setPreview] = useState(false);          // the sign-in ran out: the server sends only a few issues
+    const [preview, setPreview] = useState(false);          // a server from before the open list sends signed-out visitors only a few issues
     const stars = STAR_OPTIONS.some((o) => o.value === params.get('stars')) ? params.get('stars') : '10';   // smallest repo star count shown
     const hideClaimed = params.has('hideClaimed');          // leave out issues someone recently asked to work on
     const hideQuiet = params.has('hideQuiet');              // leave out repos where nobody has merged a PR in 4 months
@@ -201,45 +181,44 @@ function Feed()
                 <div className="coach-top">
                     <h1 id="feed-title">Good first issues in {current}</h1>
                     <p className="feed-rules">Open, not assigned, no pull request, and active in the last 30 days.</p>
-                    {user && (
-                        <div className="feed-langs">
-                            <div className="lang-tabs" role="group" aria-label="Language">
-                                {tabs.map((l) => (
-                                    <button key={l.value} type="button" className="lang-tab" aria-pressed={language === l.value}
-                                            onClick={() => setParam('lang', l.value)}>
-                                        <LanguageIcon language={l.value} /> {l.label}
-                                    </button>
-                                ))}
-                            </div>
-                            <Link className="quiet-link" to="/settings">{mine.length > 0 ? 'Change your languages' : 'Choose your languages'}</Link>
+                    <div className="feed-langs">
+                        <div className="lang-tabs" role="group" aria-label="Language">
+                            {tabs.map((l) => (
+                                <button key={l.value} type="button" className="lang-tab" aria-pressed={language === l.value}
+                                        onClick={() => setParam('lang', l.value)}>
+                                    <LanguageIcon language={l.value} /> {l.label}
+                                </button>
+                            ))}
                         </div>
-                    )}
+                        {user && <Link className="quiet-link" to="/settings">{mine.length > 0 ? 'Change your languages' : 'Choose your languages'}</Link>}
+                    </div>
                 </div>
             </header>
             <section id="feed" className="my-body feed-body" aria-labelledby="feed-title">
-                {user && (
-                    <div className="feed-tools">
-                        <button type="button" className="btn btn-secondary filters-toggle" aria-expanded={filtersOpen} aria-controls="feed-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
-                            <SlidersHorizontal size={16} aria-hidden="true" /> Filters{filtersOn > 0 && ` (${filtersOn} on)`}
-                        </button>
-                        <div id="feed-filters" className="feed-filters" data-open={filtersOpen}>
-                            <div className="star-filter" role="group" aria-labelledby="stars-label">
-                                <span id="stars-label" className="filter-label">Project stars</span>
-                                {STAR_OPTIONS.map((o) => (
-                                    <button key={o.value} type="button" className="filter-chip" aria-pressed={stars === o.value}
-                                            onClick={() => setParam('stars', o.value)}>
-                                        {o.label}
-                                    </button>
-                                ))}
-                            </div>
-                            <FilterCheck on={hideClaimed} onChange={(on) => setParam('hideClaimed', on ? '1' : null)}>Hide issues someone asked for</FilterCheck>
-                            <FilterCheck on={hideQuiet} onChange={(on) => setParam('hideQuiet', on ? '1' : null)}>Hide quiet repos</FilterCheck>
+                <div className="feed-tools">
+                    <button type="button" className="btn btn-secondary filters-toggle" aria-expanded={filtersOpen} aria-controls="feed-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+                        <SlidersHorizontal size={16} aria-hidden="true" /> Filters{filtersOn > 0 && ` (${filtersOn} on)`}
+                    </button>
+                    <div id="feed-filters" className="feed-filters" data-open={filtersOpen}>
+                        <div className="star-filter" role="group" aria-labelledby="stars-label">
+                            <span id="stars-label" className="filter-label">Project stars</span>
+                            {STAR_OPTIONS.map((o) => (
+                                <button key={o.value} type="button" className="filter-chip" aria-pressed={stars === o.value}
+                                        onClick={() => setParam('stars', o.value)}>
+                                    {o.label}
+                                </button>
+                            ))}
                         </div>
-                        <details className="feed-order">
-                            <summary>How is this sorted?</summary>
-                            <p>Projects with active maintainers come first. In each project, issues that nobody asked for come first, then the newest activity.</p>
-                        </details>
+                        <FilterCheck on={hideClaimed} onChange={(on) => setParam('hideClaimed', on ? '1' : null)}>Hide issues someone asked for</FilterCheck>
+                        <FilterCheck on={hideQuiet} onChange={(on) => setParam('hideQuiet', on ? '1' : null)}>Hide quiet repos</FilterCheck>
                     </div>
+                    <details className="feed-order">
+                        <summary>How is this sorted?</summary>
+                        <p>Projects with active maintainers come first. In each project, issues that nobody asked for come first, then the newest activity.</p>
+                    </details>
+                </div>
+                {!user && !loading && !preview && (
+                    <p className="feed-tip"><strong>You can look around without an account.</strong> Sign in only to save an issue or to ask the AI coach.</p>
                 )}
                 {chosen && (
                     <div className="sheet feed-chosen" role={chosen.error ? 'alert' : 'status'}>

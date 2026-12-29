@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const { RepoIndex } = require('../models/RepoIndex');
 const { findRelevantChunks, getRepoDocs, getKnownPaths, markUsed } = require('../services/indexService');
 const { checkCitations } = require('../utils/citations');
@@ -77,14 +78,17 @@ async function explainIssue(req,res,next)
     }
 }
 
-// GET /api/issues/:id   (the MongoDB _id of a saved issue)
+// GET /api/issues/:id   (the MongoDB _id of an issue)
+// Public: an explanation that somebody already asked for costs nothing to show and has nothing about that person.
+// An issue without one is only on someone's list, so it stays "not found".
 async function getIssue(req,res,next)
 {
     try
     {
-        const c=await Issue.findById(req.params.id);
+        const c=await Issue.findOne({ _id: req.params.id, explanation: { $ne: null } })
+            .select('githubIssueID repo number title labels url body state explanation explanationMeta');
         if(!c)
-            return res.status(404).json({ message: 'Issue not found' });
+            return res.status(404).json({ message: 'There is no explanation here' });
         res.status(200).json(c);
     }
     catch(error)
@@ -93,7 +97,25 @@ async function getIssue(req,res,next)
     }
 }
 
-const PREVIEW_SIZE = 3;                     // issues a signed-out visitor sees
+// Adds explanationId to each issue that has a saved explanation, so the list can link to it. The issues come from a
+// shared cache: copy them. The list must also work without the database, so a problem here only leaves out the links.
+async function withExplanations(issues)
+{
+    if (mongoose.connection.readyState !== 1) return issues;
+    try
+    {
+        const found = await Issue.find({ githubIssueID: { $in: issues.map((i) => i.githubIssueID) }, explanation: { $ne: null } }).select('githubIssueID').lean();
+        const ids = new Map(found.map((i) => [i.githubIssueID, i._id]));
+        return issues.map((i) => (ids.has(String(i.githubIssueID)) ? { ...i, explanationId: ids.get(String(i.githubIssueID)) } : i));
+    }
+    catch (err)
+    {
+        console.warn('feed without explanation links:', err.message);
+        return issues;
+    }
+}
+
+const PREVIEW_SIZE = 3;                     // issues for the landing page (?preview=1)
 // The best issue of each project first, so one project can't fill the preview
 function preview(issues)
 {
@@ -110,17 +132,14 @@ async function getFeed(req,res,next)
             return res.status(400).json({message:"Invalid Page Number"});
         if(!FEED_LANGUAGES.includes(language))
             return res.status(400).json({message:"Language doesnt exist in this system"});
-        // Signed out: a short preview, so FirstPR isn't a free issue browser. The full feed needs sign-in.
-        if (!req.user && pageNum > 1)
-            return res.status(401).json({ message: 'Sign in to see more issues' });
         // stars: 10 (default, drops empty/spam repos), 100 or 1000. hideClaimed: leave out issues someone asked for.
         const minStars = Number(req.query.stars ?? 10);
         const hideClaimed = req.query.hideClaimed === '1';
         const hideQuiet = req.query.hideQuiet === '1';        // leave out repos with no merged PR in 4 months
         const { issues, hasMore } = await searchGoodFirstIssue({ language, page: pageNum, minStars, hideClaimed, hideQuiet });
-        if (!req.user)
+        if (req.query.preview === '1')
             return res.status(200).json({ issues: preview(issues), page: 1, hasMore: false, preview: true });
-        return res.status(200).json({ issues, page: pageNum, hasMore });
+        return res.status(200).json({ issues: await withExplanations(issues), page: pageNum, hasMore });
     }
     catch(error)
     {

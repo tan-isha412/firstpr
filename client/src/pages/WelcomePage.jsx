@@ -24,7 +24,7 @@ export default function WelcomePage()
             </header>
             <div className="my-body">
                 <div className="sheet pad">
-                    <Preferences submitLabel="Show me issues" note="You can change both later in Settings." onSaved={() => navigate('/')} />
+                    <Preferences submitLabel="Show me issues" note="You can change both later in Settings." onSaved={() => navigate('/issues')} />
                 </div>
             </div>
         </div>

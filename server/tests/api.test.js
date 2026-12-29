@@ -7,6 +7,7 @@ const mongoose = require('mongoose');
 const app = require('../app');
 const User = require('../models/User');
 const Contribution = require('../models/Contribution');
+const Issue = require('../models/Issue');
 const { RepoIndex } = require('../models/RepoIndex');
 const SiteUsage = require('../models/SiteUsage');
 const { today, DAILY_AI_LIMIT } = require('../services/quotaService');
@@ -31,22 +32,23 @@ describe('feed', () =>
         updated_at: new Date().toISOString(),
     }));
 
-    test('signed out: a 3-issue preview, and no more pages', async () =>
+    test('the landing page asks for the best 3 issues', async () =>
     {
-        const res = await request(app).get('/api/issues/feed?language=go').expect(200);
+        const res = await request(app).get('/api/issues/feed?language=go&preview=1').expect(200);
         assert.equal(res.body.issues.length, 3);
         assert.equal(res.body.preview, true);
         assert.equal(res.body.hasMore, false);
-        await request(app).get('/api/issues/feed?language=go&page=2').expect(401);
     });
 
-    test('signed in: the whole feed; a broken cookie counts as signed out', async () =>
+    test('the whole feed is open: signed in, signed out, or with a broken cookie', async () =>
     {
-        const res = await request(app).get('/api/issues/feed?language=go').set('Cookie', cookieFor(await makeUser())).expect(200);
-        assert.equal(res.body.issues.length, 5);
-        assert.equal(res.body.preview, undefined);
-        const broken = await request(app).get('/api/issues/feed?language=go').set('Cookie', 'token=not-a-jwt').expect(200);
-        assert.equal(broken.body.issues.length, 3);
+        for (const cookie of [cookieFor(await makeUser()), '', 'token=not-a-jwt'])
+        {
+            const res = await request(app).get('/api/issues/feed?language=go').set('Cookie', cookie).expect(200);
+            assert.equal(res.body.issues.length, 5);
+            assert.equal(res.body.preview, undefined);
+        }
+        await request(app).get('/api/issues/feed?language=go&page=2&stars=100&hideQuiet=1').expect(200);
     });
 
     // With a GitHub token the feed uses one GraphQL search: stars and claim flags come with it.
@@ -170,7 +172,7 @@ describe('feed', () =>
         const numbers = body.issues.filter((i) => i.repo === 'big/project').map((i) => i.number);
         assert.equal(numbers[0], 2, 'free, and the newest of those');
         assert.equal(numbers.at(-1), 1, 'the one someone asked for is last');
-        const preview = await request(app).get('/api/issues/feed?language=javascript').expect(200);
+        const preview = await request(app).get('/api/issues/feed?language=javascript&preview=1').expect(200);
         assert.equal(new Set(preview.body.issues.map((i) => i.repo)).size, 3);
     }));
 
@@ -254,9 +256,30 @@ describe('feed', () =>
         finally { process.env.GITHUB_API_TOKEN = ''; }
     });
 
-    test('a saved issue by id needs sign-in', async () =>
+    test('a saved explanation is open to everyone, and the feed links to it; an issue without one is not found', async () =>
     {
-        await request(app).get(`/api/issues/${new mongoose.Types.ObjectId()}`).expect(401);
+        const issue = (n, extra) => ({ githubIssueID: String(7000 + n), repo: 'gopher/tools', number: n + 1, title: `Go issue ${n + 1}`, url: `https://github.com/gopher/tools/issues/${n + 1}`, ...extra });
+        const [explained, saved] = await Issue.create([issue(0, { explanation: { summary: 'What it asks.' }, explanationMeta: { grounded: false } }), issue(1)]);
+
+        const { body } = await request(app).get(`/api/issues/${explained._id}`).expect(200);
+        assert.equal(body.explanation.summary, 'What it asks.');
+        await request(app).get(`/api/issues/${saved._id}`).expect(404);              // only on someone's list: nobody else's business
+        await request(app).get(`/api/issues/${new mongoose.Types.ObjectId()}`).expect(404);
+        await request(app).get('/api/issues/not-an-id').expect(400);
+
+        const feed = await request(app).get('/api/issues/feed?language=go').expect(200);
+        const link = (n) => feed.body.issues.find((i) => i.githubIssueID === String(7000 + n)).explanationId;
+        assert.equal(link(0), String(explained._id));
+        assert.equal(link(1), undefined);
+        await Issue.deleteMany({ repo: 'gopher/tools' });
+    });
+
+    test('new AI work and a list of your own still need sign-in', async () =>
+    {
+        const id = new mongoose.Types.ObjectId();
+        for (const [method, path] of [['post', '/issues/explain'], ['get', '/contributions'], ['post', '/contributions'], ['post', `/contributions/${id}/hint`],
+            ['post', `/contributions/${id}/chat`], ['post', `/contributions/${id}/sync`], ['post', '/repos/index']])
+            await request(app)[method](`/api${path}`).send(method === 'post' ? {} : undefined).expect(401);
     });
 });
 
