@@ -88,6 +88,7 @@ export default function Landing({ askedToSignIn })
 
                 <Band tone="dawn" ridge={DAWN_TO_DAY}>
                     <Stop n={3} title="Ask what you’d be shy to ask" lede="You get 20 AI uses a day for explanations, hints and questions.">
+                        <p className="coach-says you-ask phone-only">You ask</p>
                         <p className="ask">{SAMPLE.question}</p>
                         <div className="answer tone-day">
                             <p className="coach-says">Your AI coach</p>
@@ -96,7 +97,7 @@ export default function Landing({ askedToSignIn })
                     </Stop>
                     <Stop n={4} title="Get unstuck, not solved" lede="Three hints. Each one opens only when you ask for it. Try it.">
                         <ol className="hints">
-                            {SAMPLE.hints.map(({ gives, text }, i) => (
+                            {SAMPLE.hints.map(({ gives, text, phone }, i) => (
                                 <li key={gives}>
                                     <details>
                                         <summary>
@@ -107,7 +108,8 @@ export default function Landing({ askedToSignIn })
                                             <span>{gives}</span>
                                             <ChevronDown size={20} aria-hidden="true" />
                                         </summary>
-                                        <p className="reading">{text}</p>
+                                        {phone && <p className="reading phone-only">{phone}</p>}
+                                        <p className={phone ? 'reading wide-only' : 'reading'}>{text}</p>
                                     </details>
                                 </li>
                             ))}

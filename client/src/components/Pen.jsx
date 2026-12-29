@@ -24,8 +24,11 @@ export default function Pen()
 
             const y = word.bottom + 1;
             const under = `M${word.left} ${y}C${word.left + word.width * 0.4} ${y - 7} ${word.left + word.width * 0.8} ${y + 7} ${word.right + 8} ${y - 5}`;
-            // Side by side: the same line goes on to the issue's title
-            line.setAttribute('d', narrow ? under : `${under}C${paper.left - 20} ${y - 36} ${paper.left - 44} ${wrong.y} ${paper.left + 8} ${wrong.y}`);
+            // Side by side: the same line goes on to the issue's title. A phone: down the right edge, and into the ring from above
+            const phone = window.matchMedia('(max-width: 720px)').matches;
+            const edge = hero.offsetWidth - 9, top = wrong.y - wrong.height / 2 - 6;
+            const down = `${under}C${edge - 26} ${y - 14} ${edge} ${y + 6} ${edge} ${y + 60}V${paper.top - 40}C${edge} ${top - 6} ${wrong.right + 24} ${top - 12} ${wrong.right + 1} ${top + 7}`;
+            line.setAttribute('d', phone && wrong.x > hero.offsetWidth / 2 ? down : narrow ? under : `${under}C${paper.left - 20} ${y - 36} ${paper.left - 44} ${wrong.y} ${paper.left + 8} ${wrong.y}`);
 
             const p = (a, b) => `${wrong.x + (wrong.width / 2 + 6) * a} ${wrong.y + (wrong.height / 2 + 4) * b} `;
             ring.setAttribute('d', `M${p(-0.86, -0.7)}C${p(-0.2, -1.35)}${p(1.12, -1.15)}${p(1, 0.1)}C${p(0.9, 1.2)}${p(-0.9, 1.3)}${p(-1, 0.15)}C${p(-1.04, -0.7)}${p(-0.5, -1.1)}${p(-0.1, -1.12)}`);
