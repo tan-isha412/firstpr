@@ -12,7 +12,10 @@ export default function Hero()
         <section className="hero band-inner" aria-labelledby="hero-title">
             <div>
                 <h1 id="hero-title"><span>Your first</span> <span>pull request,</span> <span data-pen="word">coached.</span></h1>
-                <p className="hero-sub">Find a real beginner issue. An AI coach explains it and gives hints. You write the fix.</p>
+                <p className="hero-sub">
+                    <span className="wide-only">Find a real beginner issue. An AI coach explains it and gives hints. You write the fix.</span>
+                    <span className="phone-only">Find a real beginner issue. An AI coach explains it. You write the fix.</span>
+                </p>
                 <div className="hero-actions">
                     <SignInButton size="lg" />
                     <a className="hero-look" href="#stop-1">See a few issues <ArrowDown size={16} aria-hidden="true" /></a>

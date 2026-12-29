@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { rectIn } from '../utils/rectIn';
 
+const LANE = 12;           // on a phone the line runs this far from the screen's edge, so the text gets the full width
 const SAMPLES = 120;       // points kept along the path, to look up "how far along is this height"
 
 // The dashed route down the landing page, and the orange "you are here" marker that follows the reader.
@@ -20,6 +21,7 @@ export default function Trail({ children })
         const [night, day] = find('clipPath path'), [here] = find('.trail-here');
         const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
         const narrow = window.matchMedia('(max-width: 980px)');
+        const phone = window.matchMedia('(max-width: 720px)');
         let stops = [];         // { el, x, y, bottom }
         let points = [];        // { y, length }, top to bottom
         let lightFrom = 0;      // about where the ground becomes light
@@ -32,22 +34,32 @@ export default function Trail({ children })
                 return { el, x, y, bottom: rectIn(el.closest('section'), root).bottom };
             });
             const start = rectIn(root.querySelector('[data-trail-from]'), root);
-            let from = { x: narrow.matches ? stops[0].x : start.left + 70, bottom: start.bottom + 14 };
+            const width = root.offsetWidth;
+            let from = phone.matches ? { x: Math.min(width * 0.72, 300), bottom: start.bottom - 24 }      // from under the sheet
+                : { x: narrow.matches ? stops[0].x : start.left + 70, bottom: start.bottom + 14 };
             let d = `M${from.x} ${from.bottom}`;
             for (const s of stops)
             {
                 const y = Math.min(from.bottom, s.y);
                 const bend = (s.y - y) * 0.55;
-                d += `V${y}C${from.x} ${y + bend} ${s.x} ${s.y - bend} ${s.x} ${s.y}`;
+                const arrive = phone.matches ? (s.y - y) * 0.8 : bend;       // steeper at the end, clear of the title beside it
+                d += `V${y}C${from.x} ${y + bend} ${s.x} ${s.y - arrive} ${s.x} ${s.y}`;
                 from = s;
+                // A phone: from the number out to the nearest edge, down beside the text, and across to the next one
+                if (phone.matches && s !== stops.at(-1))
+                {
+                    const lane = s.x < width / 2 ? LANE : width - LANE;
+                    d += `C${s.x} ${s.y + 34} ${lane} ${s.y + 26} ${lane} ${s.y + 64}`;
+                    from = { x: lane, bottom: s.bottom };
+                }
             }
             for (const path of lines) path.setAttribute('d', d);
 
             const hill = root.querySelector('[data-trail-light]');
             const ground = rectIn(hill.ownerSVGElement, root);
-            const edge = hill.dataset.trailLight.split(' ').map((n, i) => (i % 2 ? ground.top + (n * ground.height) / 170 : (n * ground.width) / 1440)).join(' ');
-            night.setAttribute('d', `M${edge}V0H0Z`);
-            day.setAttribute('d', `M${edge}V${root.offsetHeight}H0Z`);
+            const edge = hill.dataset.trailLight.split(' ').map((n, i) => (i % 2 ? ground.top + (n * ground.height) / 170 : ground.left + (n * ground.width) / 1440)).join(' ');
+            night.setAttribute('d', `M${edge}V0H${ground.left}Z`);
+            day.setAttribute('d', `M${edge}V${root.offsetHeight}H${ground.left}Z`);
             lightFrom = ground.top + ground.height * 0.6;
 
             const total = lines[0].getTotalLength();

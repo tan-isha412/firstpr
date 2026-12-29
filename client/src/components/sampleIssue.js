@@ -18,10 +18,11 @@ export const SAMPLE = {
     ],
     // One entry per step of the hint ladder. None of them is the fix.
     hints: [
-        { gives: 'Where to look.', text: 'Find where the app reads the two numbers. Does it see them as numbers, or as text?' },
+        { gives: 'Where to look.', text: 'Find where the app reads the two numbers. Does it see them as numbers, or as text?',
+            phone: 'Find the code that runs when you press the = button. Which two values does it use?' },      // the first screen's hint is still close by there
         { gives: 'What to look for there.', text: 'Try 1\u00a0+\u00a01 too. If the app says 11, what did it do with the two numbers?' },
         { gives: 'A short plan. Still no code.', text: 'First, make sure that the app has two real numbers. Then add them. Then try 2\u00a0+\u00a02 again.' },
     ],
-    question: 'What does “as text” mean?',
+    question: 'What does “as\u00a0text” mean?',
     answer: 'To a computer, text is only characters in a row. Put 2 next to\u00a02 and you get\u00a022. Numbers are different: the computer can add them.',
 };
