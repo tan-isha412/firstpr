@@ -242,6 +242,31 @@ describe('feed', () =>
         }
     }));
 
+    test('reading more issues for a later page never moves a project that was already shown', () => withToken(async () =>
+    {
+        const { feedCache, searchGoodFirstIssue } = require('../services/githubService');
+        const issue = (repo, n, outsideMerged) => ({ githubIssueID: `${repo}-${n}`, repo, number: n, title: `${repo} ${n}`, labels: [], url: '',
+            comments: 0, updatedAt: new Date(Date.now() - n * 1000).toISOString(), stars: 50, claim: null,
+            activity: { level: 'active', outsideMerged } });
+        const items = Array.from({ length: 25 }, (_, i) => issue(`own/p${i}`, i + 1, 0));
+        feedCache.set('java', { items, source: 2, batches: 0, cursor: null, expiresAt: Date.now() + 60000, pending: null, shown: new Map() });
+        try
+        {
+            const page1 = await searchGoodFirstIssue({ language: 'java', page: 1 });
+            const first = new Set(page1.issues.map((i) => i.repo));
+            assert.equal(first.size, 10);
+            // A new batch brings a project that ranks above everything, and more issues for a project on page 1
+            items.push(issue('own/best', 99, 5), issue('own/p0', 98, 5));
+            const page2 = await searchGoodFirstIssue({ language: 'java', page: 2 });
+            const again = page2.issues.filter((i) => first.has(i.repo));
+            assert.deepEqual(again, [], 'no project from page 1 shows again on page 2');
+            assert.ok(page2.issues.some((i) => i.repo === 'own/best'), 'the new project comes after the ones already shown');
+            const page1again = await searchGoodFirstIssue({ language: 'java', page: 1 });
+            assert.deepEqual([...new Set(page1again.issues.map((i) => i.repo))], [...first], 'page 1 keeps its order');
+        }
+        finally { feedCache.delete('java'); }
+    }));
+
     test('a rejected GitHub token falls back to the plain search instead of breaking the feed', async () =>
     {
         process.env.GITHUB_API_TOKEN = 'revoked-token';

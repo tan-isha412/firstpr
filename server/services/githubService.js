@@ -259,7 +259,7 @@ async function graphqlBatch(language, source, after)
 // is only right when the whole pool is read, so a refresh reads all of it (every source) in the background and
 // then swaps it in. An expired pool is still served meanwhile, so nobody waits for GitHub (~5 s per batch).
 // Only a pool older than FEED_STALE_MAX_MS is too old to show.
-const newPool = () => ({ items: [], source: 0, batches: 0, cursor: null, expiresAt: Date.now() + FEED_TTL_MS, pending: null });
+const newPool = () => ({ items: [], source: 0, batches: 0, cursor: null, expiresAt: Date.now() + FEED_TTL_MS, pending: null, shown: new Map() });
 const poolComplete = (pool) => pool.source >= SOURCES.length;
 function addBatch(pool, b)
 {
@@ -365,6 +365,20 @@ const projectRank = ({ issues: [best] }) => (ACTIVITY_RANK[best.activity?.level]
 const mergesOutsiders = ({ issues: [i] }) => (i.activity?.outsideMerged > 0 ? 1 : 0);
 const starTier = ({ issues: [i] }) => STAR_LEVELS.filter((n) => i.stars >= n).length;
 
+// Projects already shown on a page keep their place for as long as this pool is used. Reading more issues from
+// GitHub for a later page can move a project up or down, and it would then show on two pages (or on none).
+// New projects go after the ones already shown. One order per set of filters; a fresh pool starts over.
+function keepShownOrder(pool, view, projects, end)
+{
+  pool.shown ??= new Map();
+  const shown = pool.shown.get(view) ?? [];
+  const byRepo = new Map(projects.map((p) => [p.repo, p]));
+  const fixed = new Set(shown);
+  const ordered = [...shown.filter((r) => byRepo.has(r)).map((r) => byRepo.get(r)), ...projects.filter((p) => !fixed.has(p.repo))];
+  pool.shown.set(view, ordered.slice(0, Math.max(end, shown.length)).map((p) => p.repo));
+  return ordered;
+}
+
 // Groups issues by project. In a project: issues nobody asked for first, then the most recently updated.
 function groupByProject(issues)
 {
@@ -410,6 +424,7 @@ async function searchGoodFirstIssue({ language, page, minStars = STAR_LEVELS[0],
     Object.assign(rejected, { token: process.env.GITHUB_API_TOKEN, until: Date.now() + 60 * 60 * 1000 });
     return searchRest({ language, page });
   }
+  projects = keepShownOrder(pool, `${minStars}|${hideClaimed}|${hideQuiet}`, projects, end);
   return {
     issues: projects.slice(end - PROJECTS_PER_PAGE, end).flatMap((p) => p.issues),
     hasMore: projects.length > end,
