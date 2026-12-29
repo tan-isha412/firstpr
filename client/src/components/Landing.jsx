@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { ChevronDown, Lock } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, ChevronDown, Lock } from 'lucide-react';
 import { LANGUAGES } from '../constants';
-import { SignInButton } from './Brand';
 import LanguageIcon from './LanguageIcon';
 import { SAMPLE } from './sampleIssue';
 import { NIGHT_TO_BLUE, BLUE_TO_DAWN, DAWN_TO_DAY } from './ridges';
@@ -64,8 +64,8 @@ export default function Landing({ askedToSignIn })
                         <h3 className="live-title">Live good first issues from GitHub: open, unassigned, no linked pull request</h3>
                         <LandingFeed />
                         <div className="find-more">
-                            <ul aria-label="Languages">{LANGUAGES.map((l) => <li key={l.value}><LanguageIcon language={l.value} /> {l.label}</li>)}</ul>
-                            <SignInButton size="lg">Sign in to see all issues</SignInButton>
+                            <ul aria-label="Languages">{LANGUAGES.map((l) => <li key={l.value}><Link to={`/issues?lang=${l.value}`}><LanguageIcon language={l.value} /> {l.label}</Link></li>)}</ul>
+                            <Link className="btn btn-primary btn-lg" to="/issues">See all issues <ArrowRight size={18} aria-hidden="true" /></Link>
                         </div>
                     </Stop>
                 </Band>

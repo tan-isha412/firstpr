@@ -1,4 +1,5 @@
-import { ArrowDown, Lock } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Lock } from 'lucide-react';
 import { SignInButton } from './Brand';
 import IssuePaper from './IssuePaper';
 import Pen from './Pen';
@@ -18,7 +19,7 @@ export default function Hero()
                 </p>
                 <div className="hero-actions">
                     <SignInButton size="lg" />
-                    <a className="hero-look" href="#stop-1">See a few issues <ArrowDown size={16} aria-hidden="true" /></a>
+                    <Link className="hero-look" to="/issues">See all issues <ArrowRight size={16} aria-hidden="true" /></Link>
                 </div>
                 <p className="hero-note"><Lock size={14} aria-hidden="true" /> Free. FirstPR only reads your public GitHub profile.</p>
                 <ol className="hero-route" aria-label="How it works">

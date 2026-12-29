@@ -8,7 +8,7 @@ import SkeletonRow from './SkeletonRow';
 // One issue from each, so most students see a language they know
 const PREVIEW_LANGUAGES = ['javascript', 'python', 'java'];
 
-// The signed-out preview. Each language loads by itself, so a slow one doesn't hold back the others.
+// A few live issues for the landing page. Each language loads by itself, so a slow one doesn't hold back the others.
 export default function LandingFeed()
 {
     const [lists, setLists] = useState({});       // language → its issues; missing = still loading
@@ -18,7 +18,7 @@ export default function LandingFeed()
     useEffect(() => {
         const controller = new AbortController();
         for (const language of PREVIEW_LANGUAGES)
-            apiCall(`/issues/feed?language=${language}&page=1&stars=10`, { signal: controller.signal })
+            apiCall(`/issues/feed?language=${language}&page=1&stars=10&preview=1`, { signal: controller.signal })
                 .then((data) => data.issues)
                 .catch((err) => {
                     if (!controller.signal.aborted) setError(err.message);

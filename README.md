@@ -2,7 +2,7 @@
 
 **An AI coach that helps you make your first open-source contribution. You write every line yourself.**
 
-[Open FirstPR](https://firstpr-peach.vercel.app) and sign in with GitHub. It asks for no extra permissions.
+[Open FirstPR](https://firstpr-peach.vercel.app). You can look at all issues and read saved explanations without an account. To save an issue or use the AI coach, sign in with GitHub. It asks for no extra permissions.
 
 ![The Coach page: the status of the issue on GitHub, your route from saved to merged, and an explanation in simple words](docs/screenshots/coach.png)
 
@@ -183,8 +183,8 @@ To put it on a server, see [deploy/README.md](deploy/README.md).
 
 | Tests | What they check | Number |
 |---|---|---|
-| `server/tests` | The API, AI limits, the job queue, search, the language check | 133 |
-| `e2e/tests` | The real website and API in a browser, with a fake Gemini and a fake GitHub | 31 |
+| `server/tests` | The API, AI limits, the job queue, search, the language check | 134 |
+| `e2e/tests` | The real website and API in a browser, with a fake Gemini and a fake GitHub | 33 |
 | `scripts/smoke-test.sh` | A running server: Docker or the live site | 17 |
 
 The server and browser tests need MongoDB on `localhost:27017`, but no keys. The browser tests also need `npm install` in `client`, `server` and `e2e`.

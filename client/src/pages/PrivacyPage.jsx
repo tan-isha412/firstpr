@@ -20,14 +20,14 @@ export default function PrivacyPage()
                 <li><strong>A daily counter</strong> of how many AI uses you have left.</li>
                 <li><strong>The repositories you used AI uses to read,</strong> so you get them back if a read fails, and never pay for the same repository twice.</li>
             </ul>
-            <p>Explanations of issues and the index of a repository's code are about public GitHub content. They are shared by everyone who opens the same issue and contain nothing about you. FirstPR also counts how much AI the whole site uses each day (numbers only, nothing about who used it).</p>
+            <p>Explanations of issues and the index of a repository's code are about public GitHub content. Everyone can read them, also without an account, and they contain nothing about you or who asked for them. FirstPR also counts how much AI the whole site uses each day (numbers only, nothing about who used it).</p>
 
             <h2>Who else is involved</h2>
             <ul>
                 <li><strong>Google (Gemini API)</strong> writes explanations, hints and chat answers. It receives the issue's text, your chat questions, and parts of the repository's public code. It does not receive your name or GitHub account. FirstPR uses Gemini's free tier, and on that tier <a href="https://aistudio.google.com/docs/terms" target="_blank" rel="noreferrer">Google's terms</a> let Google use what it receives to improve its products, which can include people reviewing it. So please don't put passwords, keys or personal details in your questions.</li>
                 <li><strong>GitHub</strong>, where FirstPR reads public issues, code and pull requests.</li>
                 <li><strong>Hosting:</strong> the website runs on Vercel, the server on Amazon Web Services in Mumbai, and the database on MongoDB Atlas.</li>
-                <li><strong>Vercel Web Analytics</strong> counts visits, so FirstPR can see which pages people use. For each page you open, Vercel gets the page, the time, the site you came from, your approximate location (country, region and city), and your browser, system and type of device. It does not get your GitHub account or which saved issue you opened. It uses no cookies. To count one visitor once, it makes a code from the request and deletes it after 24 hours.</li>
+                <li><strong>Vercel Web Analytics</strong> counts visits, so FirstPR can see which pages people use. For each page you open, Vercel gets the page, the time, the site you came from, your approximate location (country, region and city), and your browser, system and type of device. It does not get your GitHub account or which issue you opened. It uses no cookies. To count one visitor once, it makes a code from the request and deletes it after 24 hours.</li>
             </ul>
             <p>FirstPR has no ads, and it never sells your data. It shares data only with the services on this list.</p>
 
@@ -47,7 +47,7 @@ export default function PrivacyPage()
             <h2>Questions</h2>
             <p>FirstPR is a student project.</p>
             {CONTACT && <p>For any other question about your data, email <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</p>}
-            <p className="meta">Last updated 27 December 2026.</p>
+            <p className="meta">Last updated 29 December 2026.</p>
         </article>
     );
 }

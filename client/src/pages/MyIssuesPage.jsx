@@ -201,7 +201,7 @@ export default function MyIssuesPage()
                     <div className="sheet pad my-start">
                         <h2>{merged.length ? 'All your issues are merged' : 'Your trail starts with one issue'}</h2>
                         <p className="say">{merged.length ? 'The next one is easier.' : 'Save one that you like. FirstPR then goes with you from the first read to the merge.'}</p>
-                        <div className="actions"><Link className="btn btn-primary" to="/">{merged.length ? 'Find your next issue' : 'Find an issue'} <ArrowRight size={17} aria-hidden="true" /></Link></div>
+                        <div className="actions"><Link className="btn btn-primary" to="/issues">{merged.length ? 'Find your next issue' : 'Find an issue'} <ArrowRight size={17} aria-hidden="true" /></Link></div>
                     </div>
                 )}
                 {main && <NextIssue item={main} menu={menu(main)} />}
@@ -237,7 +237,7 @@ export default function MyIssuesPage()
                 )}
                 {status === 'ready' && (
                     <p className="my-links">
-                        {main && <Link className="quiet-link" to="/">Find another issue</Link>}
+                        {main && <Link className="quiet-link" to="/issues">Find another issue</Link>}
                         <Link className="quiet-link" to="/settings">Change your languages or the level of help</Link>
                     </p>
                 )}

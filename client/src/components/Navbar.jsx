@@ -40,10 +40,10 @@ export default function Navbar()
                     <BrandMark />
                     <span>FirstPR</span>
                 </Link>
-                {ready && (
+                {(!user || ready) && (
                     <nav className="nav-links" aria-label="Main">
-                        <NavLink to={`/${lastFeedSearch()}`} end>Issues</NavLink>
-                        <NavLink to="/my">My issues</NavLink>
+                        <NavLink to={`/issues${lastFeedSearch()}`}>Issues</NavLink>
+                        {ready && <NavLink to="/my">My issues</NavLink>}
                     </nav>
                 )}
                 <div className="nav-right">
