@@ -78,6 +78,7 @@ function Read({ id })
     if (error)
         return (
             <div className="narrow empty" role="alert">
+                <meta name="robots" content="noindex" />
                 <h3>Couldn't open this explanation</h3>
                 <p>{error}</p>
                 <Link className="btn btn-secondary" to="/issues">See all issues</Link>

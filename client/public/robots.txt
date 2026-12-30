@@ -1,0 +1,5 @@
+# Do not block /api: Google opens the pages like a browser and needs it to see the list of issues.
+User-agent: *
+Allow: /
+
+Sitemap: https://firstpr-peach.vercel.app/sitemap.xml
