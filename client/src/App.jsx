@@ -6,6 +6,7 @@ import WelcomePage from './pages/WelcomePage';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import VisitCounter from './components/VisitCounter';
+import SearchTags from './components/SearchTags';
 import HomePage from './pages/HomePage';
 import FeedPage from './pages/FeedPage';
 import ReadPage from './pages/ReadPage';
@@ -37,6 +38,7 @@ function App() {
   return (
     <>
       <ScrollToTop />
+      <SearchTags />
       <a className="skip-link" href="#main">Skip to content</a>
       <Navbar/>
       <main id="main">
